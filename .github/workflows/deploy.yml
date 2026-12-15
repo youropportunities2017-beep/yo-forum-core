@@ -97,7 +97,7 @@ jobs:
 
           # R2 桶同样自动开通（幂等）：桶不存在时 FILES 绑定无效，附件上传 / SEO 预渲染写入会在运行时失败。
           # 已存在时 wrangler 返回非零，用 || true 吞掉，不影响后续步骤。
-          npx wrangler r2 bucket create yo-forum-alpha-files </dev/null >/dev/null 2>&1 || true
+          # R2 intentionally disabled for text-only alpha.
 
           if [ -n "${SITE_URL:-}" ]; then
             # 用 bash 正则做完整锚定：case 的 * 是 glob 通配符，会放行引号/分号/空格，
@@ -132,18 +132,6 @@ jobs:
         run: npx wrangler d1 execute yo-forum-alpha-db --remote --file=./seed/seed.sql
 
       # 放在部署之前：桶刚创建时就把兜底规则挂上，避免「部署成功但首个 24h 内无生命周期」的空窗。
-      - name: 配置 R2 生命周期（tmp/ 前缀 1 天后过期）
-        working-directory: apps/api
-        run: |
-          # 临时附件（上传但未提交）由 Worker 每小时档 GC（先删对象再删行）；
-          # 桶上生命周期规则是最终兜底：即使 worker GC 因额度/异常没跑到，对象也不会永久残留。
-          # 权限需 API Token 含 Workers R2 Storage Write；失败只告警，不阻断发布。
-          if npx wrangler r2 bucket lifecycle set yo-forum-alpha-files --file ./r2-lifecycle.json; then
-            echo "R2 生命周期规则已配置（tmp/ 1 天）"
-          else
-            echo "::warning::R2 生命周期配置失败，请到 Dashboard → R2 → yo-forum-alpha-files → Settings → Object Lifecycle Rules 手动添加「前缀 tmp/、过期 1 天」"
-          fi
-
       - name: 构建前端
         run: pnpm --filter @freeidx/web build
         env:
