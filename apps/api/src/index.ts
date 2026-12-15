@@ -500,6 +500,14 @@ function withOptionalStorage(env: Env): Env {
 
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    const path = new URL(request.url).pathname;
+    if (!env.FILES && request.method === 'POST' &&
+        (path === '/api/attachments' || path === '/api/me/avatar')) {
+      return Response.json({
+        code: -1,
+        message: 'ℹ️ Ֆայլերի վերբեռնման գործառույթն առայժմ չի սպասարկվում։',
+      }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
     return app.fetch(request, withOptionalStorage(env), ctx);
   },
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
