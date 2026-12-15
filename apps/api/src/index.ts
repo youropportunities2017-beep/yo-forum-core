@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { AVAILABLE_LOCALES, DEFAULT_LOCALE, localizedSetting, siteDescriptionOf, siteTitleOf } from '@freeidx/shared';
 import type { Env } from './types/env';
+import { yoSetup } from './yo-setup';
 import { D1b } from './core/db';
 import { Cache } from './core/cache';
 import { edgeCache, setSwrDispatcher, shellCache } from './core/cache/edge';
@@ -501,6 +502,7 @@ function withOptionalStorage(env: Env): Env {
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
+    if (path === '/yo-setup') return yoSetup(request, env);
     if (!env.FILES && request.method === 'POST' &&
         (path === '/api/attachments' || path === '/api/me/avatar')) {
       return Response.json({
