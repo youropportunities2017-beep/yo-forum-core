@@ -70,7 +70,7 @@ function run(args) {
 /** 由本地 D1 库导出无数据的 SQL（PRAGMA + CREATE TABLE + CREATE INDEX），并解析成对象列表。 */
 function exportObjects() {
   const out = join(tmpdir(), `freeidx-schema-${process.pid}.sql`);
-  run(`wrangler d1 export freeidx --local --no-data --output="${toPosix(out)}"`);
+  run(`wrangler d1 export DB --local --no-data --output="${toPosix(out)}"`);
   const raw = readFileSync(out, 'utf8');
   unlinkSync(out);
   return parseObjects(raw);
@@ -193,7 +193,7 @@ function render(snapshotObjects) {
 }
 
 function assertNotPending() {
-  const out = run('wrangler d1 migrations list freeidx --local');
+  const out = run('wrangler d1 migrations list DB --local');
   if (/Migrations to be applied/i.test(out)) {
     console.error('本地库还有未应用的迁移，先执行：pnpm --filter @freeidx/api db:apply');
     process.exit(1);
