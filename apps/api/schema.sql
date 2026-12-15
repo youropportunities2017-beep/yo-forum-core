@@ -320,7 +320,6 @@ CREATE TABLE bbs_runtime (
   k TEXT PRIMARY KEY,
   v INTEGER NOT NULL DEFAULT 0
 );
-DELETE FROM sqlite_sequence;
 
 CREATE TABLE bbs_session (
   sid TEXT PRIMARY KEY,
