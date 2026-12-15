@@ -126,6 +126,11 @@ jobs:
           npx wrangler d1 migrations list yo-forum-alpha-db --remote || true
           npx wrangler d1 migrations apply yo-forum-alpha-db --remote
 
+      - name: Initialize YO Community read-only data
+        if: ${{ inputs.apply_migrations }}
+        working-directory: apps/api
+        run: npx wrangler d1 execute yo-forum-alpha-db --remote --file=./seed/yo-alpha.sql
+
       - name: 导入种子数据
         if: ${{ inputs.run_seed }}
         working-directory: apps/api
