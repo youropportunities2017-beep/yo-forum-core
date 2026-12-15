@@ -1,0 +1,61 @@
+import type { Env } from './types/env';
+
+// Read-only alpha API. Mount explicitly only after release checks.
+// Never return account email, IP, roles or moderation records.
+const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status, headers });
+}
+function positive(value: string | null): number | null {
+  if (!value || !/^[1-9][0-9]*$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : null;
+}
+export async function yoRead(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const rawLimit = url.searchParams.get('limit');
+  const rawBefore = url.searchParams.get('before');
+  const limit = rawLimit === null ? 30 : positive(rawLimit);
+  const before = rawBefore === null ? Number.MAX_SAFE_INTEGER : positive(rawBefore);
+  if (limit === null || limit > 50 || before === null) return json({ error: 'Invalid pagination' }, 400);
+  const db = env.DB;
+  const publicSpace = "visibility = 'public' AND status = 'published'";
+  try {
+    if (path === '/api/yo/spaces') {
+      const rows = await db.prepare("SELECT id, slug, title, description, kind, sort_order FROM yo_spaces WHERE " + publicSpace + " AND id < ? ORDER BY id DESC LIMIT ?").bind(before, limit + 1).all<{ id: number }>();
+      return page(rows.results, limit);
+    }
+    const match = /^\/api\/yo\/spaces\/([1-9][0-9]*)\/(topics|messages)$/.exec(path);
+    if (!match) return json({ error: 'Not found' }, 404);
+    const id = positive(match[1] ?? null);
+    if (id === null) return json({ error: 'Not found' }, 404);
+    const space = await db.prepare("SELECT id, kind FROM yo_spaces WHERE id = ? AND " + publicSpace).bind(id).first<{ id: number; kind: string }>();
+    if (!space) return json({ error: 'Not found' }, 404);
+    // Recursive CTE includes only published topics with published ancestors.
+    const visibleTopics = "WITH RECURSIVE visible(id, parent_id, depth, title, sort_order) AS (SELECT id, parent_id, depth, title, sort_order FROM yo_topics WHERE space_id = ? AND parent_id IS NULL AND depth = 1 AND status = 'published' UNION ALL SELECT t.id, t.parent_id, t.depth, t.title, t.sort_order FROM yo_topics t JOIN visible v ON t.parent_id = v.id AND t.depth = v.depth + 1 WHERE t.space_id = ? AND t.status = 'published' AND t.depth <= 3) ";
+    if (match[2] === 'topics') {
+      if (space.kind !== 'topic_chat') return json({ error: 'Not found' }, 404);
+      const rows = await db.prepare(visibleTopics + 'SELECT id, parent_id, depth, title, sort_order FROM visible WHERE id < ? ORDER BY id DESC LIMIT ?').bind(id, id, before, limit + 1).all<{ id: number }>();
+      return page(rows.results, limit);
+    }
+    const rawTopic = url.searchParams.get('topic');
+    const topic = positive(rawTopic);
+    if (space.kind === 'topic_chat') {
+      if (topic === null) return json({ error: 'Topic required' }, 400);
+      const visible = await db.prepare(visibleTopics + 'SELECT id FROM visible WHERE id = ?').bind(id, id, topic).first();
+      if (!visible) return json({ error: 'Not found' }, 404);
+    } else if (rawTopic !== null) {
+      return json({ error: 'Invalid topic' }, 400);
+    }
+    const rows = await db.prepare(visibleTopics + "SELECT m.id, m.body, m.pinned, m.created_at, m.edited_at, CASE WHEN u.gid = 1 THEN 'YO Community' ELSE u.username END AS author FROM yo_messages m JOIN yo_spaces s ON s.id = m.space_id LEFT JOIN bbs_user u ON u.uid = m.author_uid WHERE m.space_id = ? AND s.visibility = 'public' AND s.status = 'published' AND m.status = 'published' AND m.id < ? AND ((? IS NULL AND m.topic_id IS NULL) OR (m.topic_id = ? AND m.topic_id IN (SELECT id FROM visible))) ORDER BY m.id DESC LIMIT ?").bind(id, id, id, before, topic, topic, limit + 1).all<{ id: number }>();
+    return page(rows.results, limit);
+  } catch {
+    return json({ error: 'Service unavailable' }, 503);
+  }
+}
+function page<T extends { id: number }>(rows: T[], limit: number): Response {
+  const items = rows.slice(0, limit);
+  return json({ items, nextBefore: rows.length > limit ? items[items.length - 1]?.id ?? null : null });
+}
