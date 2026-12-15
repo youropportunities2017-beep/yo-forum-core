@@ -87,7 +87,7 @@ function parseObjects(raw) {
     // 会粘在上一条语句尾部，不剥掉会让最后一个表被误判为「定义变化」。
     const text = chunk
       .split('\n')
-      .filter((line) => !/^\s*--/.test(line))
+      .filter((line) => !/^\s*--/.test(line) && !/^\s*DELETE FROM sqlite_sequence;\s*$/i.test(line))
       .join('\n')
       .trim();
     if (!text) continue;
