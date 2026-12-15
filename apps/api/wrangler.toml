@@ -1,5 +1,5 @@
 name = "yo-forum-alpha"
-workers_dev = false
+workers_dev = true
 preview_urls = false
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
@@ -17,7 +17,7 @@ not_found_handling = "none"
 # /assets/*（构建产物）与 /emoicon /avatars /theme-light /fonts（public/ 根级纯静态资源）
 # 全部走否定模式交回静态资源层：CF 对静态资源请求免费且不计 Worker 请求额度，
 # 否则每张头像/表情/背景/字体都会消耗 1 次 Worker 请求，并白白触发中间件链路（含 2 次 KV 读）。
-run_worker_first = ["/*", "!/assets/*", "!/emoicon/*", "!/avatars/*", "!/theme-light/*", "!/fonts/*"]
+run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"
