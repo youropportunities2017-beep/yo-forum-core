@@ -479,9 +479,32 @@ app.notFound(async (c) => {
   );
 });
 
+// YO alpha: keep the upstream R2 contract, but never claim a file was stored
+// when the optional binding is absent. Real bindings are passed through unchanged.
+function withOptionalStorage(env: Env): Env {
+  if (env.FILES) return env;
+  const unavailable = async (): Promise<never> => {
+    throw new Error('File storage is disabled in this alpha environment');
+  };
+  const disabled = {
+    get: async () => null,
+    head: async () => null,
+    put: unavailable,
+    delete: unavailable,
+    list: unavailable,
+    createMultipartUpload: unavailable,
+    resumeMultipartUpload: () => { throw new Error('File storage is disabled'); },
+  };
+  return { ...env, FILES: disabled as unknown as R2Bucket };
+}
+
 export default {
-  fetch: app.fetch,
-  scheduled: handleScheduled,
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    return app.fetch(request, withOptionalStorage(env), ctx);
+  },
+  scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    return handleScheduled(controller, withOptionalStorage(env), ctx);
+  },
 };
 
 export { app };
