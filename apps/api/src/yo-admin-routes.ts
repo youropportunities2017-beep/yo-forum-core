@@ -17,6 +17,18 @@ export function yoAdminRoutes(): Hono<ReadEnv> {
   });
   app.use('*', csrf);
   app.use('*', adminGuard());
+  // Administrative inventory, including private drafts. Never expose via public routes.
+  app.get('/api/admin/yo/spaces', async c => {
+    const token = await readAdminToken(getCookie(c,'admin_at'),c.env.ADMIN_JWT_SECRET ?? c.env.JWT_SECRET ?? '');
+    if (!token) return c.json({error:'Forbidden'},403);
+    const u = await c.env.DB.prepare('SELECT gid,token_version,ban_scope FROM bbs_user WHERE uid=?').bind(token.uid).first<{gid:number;token_version:number;ban_scope:number}>();
+    if (!u || u.gid!==1 || u.token_version!==token.tv || u.ban_scope!==0) return c.json({error:'Forbidden'},403);
+    const after = Number(c.req.query('after') ?? '0');
+    if (!Number.isSafeInteger(after) || after < 0) return c.json({error:'Invalid cursor'},400);
+    const result = await c.env.DB.prepare('SELECT id,slug,title,description,kind,status,visibility,sort_order,created_at FROM yo_spaces WHERE id>? ORDER BY id ASC LIMIT 51').bind(after).all<{id:number}>();
+    const items = result.results.slice(0,50);
+    return c.json({items,nextAfter:result.results.length>50 ? items[items.length-1].id : null});
+  });
   app.post('/api/admin/yo/action', async c => {
     if (c.req.header('Origin') !== new URL(c.req.url).origin) return c.json({error:'Forbidden'},403);
     if (!(c.req.header('Content-Type') ?? '').startsWith('application/json')) return c.json({error:'Invalid request'},400);
