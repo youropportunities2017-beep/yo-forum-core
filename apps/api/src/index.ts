@@ -503,14 +503,9 @@ export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
     if (path === '/yo-setup') return yoSetup(request, env);
-    if (!env.FILES && request.method === 'POST' &&
-        (path === '/api/attachments' || path === '/api/me/avatar')) {
-      return Response.json({
-        code: -1,
-        message: 'ℹ️ Ֆայլերի վերբեռնման գործառույթն առայժմ չի սպասարկվում։',
-      }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
-    }
-    return app.fetch(request, withOptionalStorage(env), ctx);
+    // Temporary setup-only deployment; public community requires a separate reviewed release.
+    return new Response('YO Community — setup in progress', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+
   },
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     return handleScheduled(controller, withOptionalStorage(env), ctx);
