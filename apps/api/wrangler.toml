@@ -1,4 +1,6 @@
-name = "freeidx-api"
+name = "yo-forum-alpha"
+workers_dev = false
+preview_urls = false
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
 
@@ -19,17 +21,17 @@ run_worker_first = ["/*", "!/assets/*", "!/emoicon/*", "!/avatars/*", "!/theme-l
 
 [[d1_databases]]
 binding = "DB"
-database_name = "freeidx"
-database_id = "00000000-0000-0000-0000-000000000000" # TODO: wrangler d1 create freeidx 后回填
+database_name = "yo-forum-alpha-db"
+database_id = "00000000-0000-0000-0000-000000000000" # TODO: wrangler d1 create yo-forum-alpha-db 后回填
 
 [[kv_namespaces]]
 binding = "CACHE" # 代码中经 env.CACHE 访问，保持不变
-# 云端命名空间名用 freeidx-cache（避免与其他项目重名），CI 自动创建/复用
-id = "00000000-0000-0000-0000-000000000000" # TODO: wrangler kv namespace create freeidx-cache 后回填
+# 云端命名空间名用 yo-forum-alpha-cache（避免与其他项目重名），CI 自动创建/复用
+id = "00000000-0000-0000-0000-000000000000" # TODO: wrangler kv namespace create yo-forum-alpha-cache 后回填
 
 [[r2_buckets]]
 binding = "FILES"
-bucket_name = "freeidx-files"
+bucket_name = "yo-forum-alpha-files"
 # 建议给桶加一条生命周期规则（CI 会尝试自动配置，见 r2-lifecycle.json / deploy.yml）：
 #   前缀 tmp/ 1 天过期 —— 临时附件的最终兜底（Worker 侧每小时 GC 只删 40 个/轮，受免费层子请求限额约束）
 # 手动等价入口：Dashboard → R2 → freeidx-files → Settings → Object Lifecycle Rules
