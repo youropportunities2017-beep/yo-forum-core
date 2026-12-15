@@ -17,7 +17,14 @@ async function equal(a: string, b: string): Promise<boolean> {
 
 export async function yoSetup(request: Request, env: Env): Promise<Response> {
   const key = env.YO_SETUP_SECRET;
-  if (!key || key.length < 32 || !env.JWT_SECRET) return reply('Not found', 404);
+  if (!key || key.length < 32 || !env.JWT_SECRET) {
+    console.warn('[YO setup] Configuration unavailable', {
+      setupSecretPresent: Boolean(key),
+      setupSecretMeetsMinimum: Boolean(key && key.length >= 32),
+      jwtSecretPresent: Boolean(env.JWT_SECRET),
+    });
+    return reply('Not found', 404);
+  }
   const exists = await env.DB.prepare('SELECT uid FROM bbs_user LIMIT 1').first();
   if (exists) return reply('Setup closed', 404);
   if (request.method === 'GET') return new Response(`<!doctype html><html lang="hy"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Community Setup</title><body style="font:16px system-ui;max-width:420px;margin:3rem auto;padding:1rem"><h1>YO Community Setup</h1><form method="post" action="/yo-setup"><p><label>Setup բանալի<br><input name="key" type="password" required autocomplete="off"></label></p><p><label>Օգտանուն<br><input name="username" value="YOAdmin" required maxlength="16"></label></p><p><label>Էլ. հասցե<br><input type="email" name="email" required></label></p><p><label>Գաղտնաբառ<br><input type="password" name="password" required minlength="16" maxlength="128" autocomplete="new-password"></label></p><button>Ստեղծել ադմինի հաշիվը</button></form></body></html>`, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" } });
