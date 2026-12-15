@@ -500,7 +500,7 @@ function withOptionalStorage(env: Env): Env {
 }
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  fetch(request: Request, env: Env, _ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
     if (path === '/yo-setup') return yoSetup(request, env);
     // Temporary setup-only deployment; public community requires a separate reviewed release.
