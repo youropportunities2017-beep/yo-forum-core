@@ -27,7 +27,7 @@ export function yoAdminRoutes(): Hono<ReadEnv> {
     if (!Number.isSafeInteger(after) || after < 0) return c.json({error:'Invalid cursor'},400);
     const result = await c.env.DB.prepare('SELECT id,slug,title,description,kind,status,visibility,sort_order,created_at FROM yo_spaces WHERE id>? ORDER BY id ASC LIMIT 51').bind(after).all<{id:number}>();
     const items = result.results.slice(0,50);
-    return c.json({items,nextAfter:result.results.length>50 ? items[items.length-1].id : null});
+    return c.json({items,nextAfter:result.results.length>50 ? (items.at(-1)?.id ?? null) : null});
   });
   app.post('/api/admin/yo/action', async c => {
     if (c.req.header('Origin') !== new URL(c.req.url).origin) return c.json({error:'Forbidden'},403);
