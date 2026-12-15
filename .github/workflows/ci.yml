@@ -6,6 +6,7 @@ on:
     branches: [main]
   # 供 deploy.yml 复用（单一门禁事实源）：生产发布必须先过本门禁
   workflow_call:
+  workflow_dispatch:
 
 jobs:
   gates:
@@ -24,6 +25,8 @@ jobs:
       - run: pnpm i18n:check
       # 门禁 2：单测（含三预算断言）
       - run: pnpm test
+      - name: YO Community SQLite integrity tests
+        run: python3 apps/api/test/yo_schema_test.py
       # 门禁 3：D1 迁移 dry-run（本地 SQLite 全量应用）
       - name: D1 migrations dry-run
         working-directory: apps/api
