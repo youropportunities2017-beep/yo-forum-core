@@ -29,12 +29,8 @@ binding = "CACHE" # 代码中经 env.CACHE 访问，保持不变
 # 云端命名空间名用 yo-forum-alpha-cache（避免与其他项目重名），CI 自动创建/复用
 id = "00000000-0000-0000-0000-000000000000" # TODO: wrangler kv namespace create yo-forum-alpha-cache 后回填
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "yo-forum-alpha-files"
-# 建议给桶加一条生命周期规则（CI 会尝试自动配置，见 r2-lifecycle.json / deploy.yml）：
-#   前缀 tmp/ 1 天过期 —— 临时附件的最终兜底（Worker 侧每小时 GC 只删 40 个/轮，受免费层子请求限额约束）
-# 手动等价入口：Dashboard → R2 → freeidx-files → Settings → Object Lifecycle Rules
+# Optional R2 binding disabled for text-only alpha.
+# Restore [[r2_buckets]], binding = "FILES", bucket_name = "yo-forum-alpha-files" after enabling R2.
 
 [triggers]
 # §11.1：每 5 分钟档 + 每日凌晨档；§15.3 每小时掉单对账档（T5-7）
