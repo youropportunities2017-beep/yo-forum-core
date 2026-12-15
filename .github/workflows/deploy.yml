@@ -1,17 +1,15 @@
-name: Deploy to Cloudflare
+name: Deploy YO Forum Alpha (private infrastructure)
 
 # 生产发布：自动开通/复用 D1 与 KV，把真实 ID 只写进构建工作区（不提交），再部署单个 Worker。
 # 首次上线：手动触发并勾上 run_seed；之后只推 main（迁移在每次 push 部署前自动应用，见下）。
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       apply_migrations:
         description: 先应用 D1 迁移（--remote），再部署
         type: boolean
-        default: false
+        default: true
       run_seed:
         description: 导入 seed/seed.sql（初始版块 + 首管，幂等）
         type: boolean
@@ -21,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-production
+  group: deploy-yo-forum-alpha
   cancel-in-progress: false
 
 jobs:
@@ -33,6 +31,7 @@ jobs:
       contents: read
 
   deploy:
+    if: github.ref == 'refs/heads/development/yo-forum-alpha' && !inputs.run_seed
     needs: ci
     runs-on: ubuntu-latest
     env:
@@ -64,7 +63,7 @@ jobs:
             npx wrangler d1 list --json 2>/dev/null | node -e '
               let s = "";
               process.stdin.on("data", c => s += c).on("end", () => {
-                const hit = JSON.parse(s).find(x => x.name === "freeidx");
+                const hit = JSON.parse(s).find(x => x.name === "yo-forum-alpha-db");
                 process.stdout.write(hit ? hit.uuid : "");
               });'
           }
@@ -72,33 +71,33 @@ jobs:
             npx wrangler kv namespace list 2>/dev/null | node -e '
               let s = "";
               process.stdin.on("data", c => s += c).on("end", () => {
-                const hit = JSON.parse(s).find(x => x.title === "freeidx-cache");
+                const hit = JSON.parse(s).find(x => x.title === "yo-forum-alpha-cache");
                 process.stdout.write(hit ? hit.id : "");
               });'
           }
 
           DB=$(d1_id || true)
           if [ -z "$DB" ] || [ "$DB" = "null" ]; then
-            echo "D1 数据库 freeidx 不存在，创建中…"
-            npx wrangler d1 create freeidx </dev/null >/dev/null
+            echo "D1 数据库 yo-forum-alpha-db 不存在，创建中…"
+            npx wrangler d1 create yo-forum-alpha-db </dev/null >/dev/null
             DB=$(d1_id)
           fi
-          [ -n "$DB" ] && [ "$DB" != "null" ] || { echo "::error::拿不到 D1 freeidx 的 uuid"; exit 1; }
+          [ -n "$DB" ] && [ "$DB" != "null" ] || { echo "::error::拿不到 D1 yo-forum-alpha-db 的 uuid"; exit 1; }
 
           KV=$(kv_id || true)
           if [ -z "$KV" ] || [ "$KV" = "null" ]; then
-            echo "KV 命名空间 freeidx-cache 不存在，创建中…"
-            npx wrangler kv namespace create freeidx-cache </dev/null >/dev/null
+            echo "KV 命名空间 yo-forum-alpha-cache 不存在，创建中…"
+            npx wrangler kv namespace create yo-forum-alpha-cache </dev/null >/dev/null
             KV=$(kv_id)
           fi
-          [ -n "$KV" ] && [ "$KV" != "null" ] || { echo "::error::拿不到 KV freeidx-cache 的 id"; exit 1; }
+          [ -n "$KV" ] && [ "$KV" != "null" ] || { echo "::error::拿不到 KV yo-forum-alpha-cache 的 id"; exit 1; }
 
           sed -i -E "s|^database_id = .*|database_id = \"$DB\"|" wrangler.toml
           sed -i -E "s|^id = .*|id = \"$KV\"|" wrangler.toml
 
           # R2 桶同样自动开通（幂等）：桶不存在时 FILES 绑定无效，附件上传 / SEO 预渲染写入会在运行时失败。
           # 已存在时 wrangler 返回非零，用 || true 吞掉，不影响后续步骤。
-          npx wrangler r2 bucket create freeidx-files </dev/null >/dev/null 2>&1 || true
+          npx wrangler r2 bucket create yo-forum-alpha-files </dev/null >/dev/null 2>&1 || true
 
           if [ -n "${SITE_URL:-}" ]; then
             # 用 bash 正则做完整锚定：case 的 * 是 glob 通配符，会放行引号/分号/空格，
@@ -124,13 +123,13 @@ jobs:
         if: ${{ github.event_name == 'push' || inputs.apply_migrations }}
         working-directory: apps/api
         run: |
-          npx wrangler d1 migrations list freeidx --remote || true
-          npx wrangler d1 migrations apply freeidx --remote
+          npx wrangler d1 migrations list yo-forum-alpha-db --remote || true
+          npx wrangler d1 migrations apply yo-forum-alpha-db --remote
 
       - name: 导入种子数据
         if: ${{ inputs.run_seed }}
         working-directory: apps/api
-        run: npx wrangler d1 execute freeidx --remote --file=./seed/seed.sql
+        run: npx wrangler d1 execute yo-forum-alpha-db --remote --file=./seed/seed.sql
 
       # 放在部署之前：桶刚创建时就把兜底规则挂上，避免「部署成功但首个 24h 内无生命周期」的空窗。
       - name: 配置 R2 生命周期（tmp/ 前缀 1 天后过期）
@@ -139,10 +138,10 @@ jobs:
           # 临时附件（上传但未提交）由 Worker 每小时档 GC（先删对象再删行）；
           # 桶上生命周期规则是最终兜底：即使 worker GC 因额度/异常没跑到，对象也不会永久残留。
           # 权限需 API Token 含 Workers R2 Storage Write；失败只告警，不阻断发布。
-          if npx wrangler r2 bucket lifecycle set freeidx-files --file ./r2-lifecycle.json; then
+          if npx wrangler r2 bucket lifecycle set yo-forum-alpha-files --file ./r2-lifecycle.json; then
             echo "R2 生命周期规则已配置（tmp/ 1 天）"
           else
-            echo "::warning::R2 生命周期配置失败，请到 Dashboard → R2 → freeidx-files → Settings → Object Lifecycle Rules 手动添加「前缀 tmp/、过期 1 天」"
+            echo "::warning::R2 生命周期配置失败，请到 Dashboard → R2 → yo-forum-alpha-files → Settings → Object Lifecycle Rules 手动添加「前缀 tmp/、过期 1 天」"
           fi
 
       - name: 构建前端
@@ -161,7 +160,7 @@ jobs:
           {
             echo "## 部署完成"
             echo ""
-            echo "- 站点：${SITE_URL:-https://freeidx-api.<你的子域>.workers.dev}"
+            echo "- Public Worker and preview URLs disabled; no public site configured."
             echo "- D1/KV ID 由本次构建解析并回填，仓库里保持占位值"
             echo "- 运行时密钥（JWT_SECRET / ADMIN_JWT_SECRET / TURNSTILE_SECRET / SECRETS_MASTER_KEY）在 Cloudflare 后台该 Worker 的 Settings → Variables and secrets 里配，本流水线不覆盖；GitHub 仓库 Secrets 里加它们是无效的"
             echo "- SECRETS_MASTER_KEY 可选：不配（或值非法）时自动用 JWT_SECRET 派生加密密钥，邮箱密码可直接保存；配置独立密钥时轮换 JWT_SECRET 才不会影响已存密码"
