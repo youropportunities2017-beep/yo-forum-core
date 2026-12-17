@@ -9,6 +9,7 @@ import { assignCategory, categories, categoryAdminAction, changeSubscription, su
 import { mediaPlaceholder } from '../src/yo-media-placeholder';
 import { memberCommunityState,memberInteraction } from '../src/yo-interactions';
 import { liveAdminAction } from '../src/yo-live-admin';
+import { adminProfileSummary } from '../src/yo-admin-profile';
 import { YoWrite, YoWriteError } from '../src/yo-write';
 import { yoRead } from '../src/yo-read';
 
@@ -492,4 +493,24 @@ it('owners can hide and restore their own published communities but cannot bypas
     assert.match(await memberSpacesPanel(env,2,''),/Հասանելիությունը սահմանափակված է ադմինի կողմից/);
     assert.deepEqual(db.prepare("SELECT action FROM yo_moderation_log WHERE space_id=1 ORDER BY id").all().map(r=>r.action),['owner:visibility:private','owner:visibility:public','space:published:private']);
   }finally{db.close();}
+});
+
+it('returns real private dashboard counts only for the dedicated unbanned administrator',async()=>{
+  const {db,env}=fixture();
+  try{
+    const initial=await adminProfileSummary(env,1);
+    assert.equal(initial.pendingMembers,1);
+    assert.equal(initial.activeMembers,2);
+    assert.equal(initial.publicSpaces,3);
+    assert.equal(initial.privateSpaces,1);
+    assert.equal(initial.pendingPosts,0);
+    assert.equal(initial.postingOpen,true);
+    await moderateAction(env,{uid:1,admin:true},new URLSearchParams({action:'postingSwitch',open:'0'}));
+    assert.equal((await adminProfileSummary(env,1)).postingOpen,false);
+    await assert.rejects(adminProfileSummary(env,2));
+    db.exec("UPDATE bbs_user SET ban_scope=1 WHERE uid=1");
+    await assert.rejects(adminProfileSummary(env,1));
+    db.exec("UPDATE bbs_user SET ban_scope=0,username='Other admin' WHERE uid=1");
+    await assert.rejects(adminProfileSummary(env,1));
+  }finally{db.close()}
 });

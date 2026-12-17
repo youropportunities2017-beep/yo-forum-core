@@ -7,7 +7,7 @@ import { cors } from 'hono/cors';
 import { AVAILABLE_LOCALES, DEFAULT_LOCALE, localizedSetting, siteDescriptionOf, siteTitleOf } from '@freeidx/shared';
 import type { Env } from './types/env';
 import { yoSetup } from './yo-setup';
-import { yoAdmin, yoAdminContext } from './yo-admin';
+import { yoAdmin, yoAdminContext, yoAccount } from './yo-admin';
 import { yoMember, yoMemberContext } from './yo-members';
 import { yoRead } from './yo-read';
 import { yoInfo } from './yo-info';
@@ -508,6 +508,7 @@ export default {
   fetch(request: Request, env: Env, _ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
     if (path === '/yo-admin') return yoAdmin(request, env);
+    if (path === '/yo-account') return yoAccount(request, env);
     if (path === '/api/yo/admin-context') return yoAdminContext(request, env);
     if (path === '/api/yo/member-context') return yoMemberContext(request, env);
     if (path === '/yo-member') return yoMember(request, env);
@@ -522,7 +523,7 @@ export default {
         headers.set('Cache-Control', 'no-store');
         headers.set('X-Robots-Tag', 'noindex, nofollow');
         headers.set('X-Content-Type-Options', 'nosniff');
-        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-3Csbrl89CEzmhA1kZy9+LLZhK+pUWQXM9+l7RuW4oA8='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-J+BZj52IrCC2se87bZUHOloZtronReZX5i7cWsMy2lM='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return new Response(asset.body, { status: asset.status, headers });
       });
     }

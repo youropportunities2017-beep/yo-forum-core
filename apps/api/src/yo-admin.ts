@@ -1,3 +1,4 @@
+import { adminProfileSummary } from './yo-admin-profile';
 import { liveAdminAction } from './yo-live-admin';
 import { categories,categorySelect,categoryValue,categoryAdminPanel,categoryAdminAction,assignCategory } from './yo-directory';
 import { mediaPlaceholder } from './yo-media-placeholder';
@@ -45,15 +46,15 @@ function formNonce(): {field:string; header:Record<string,string>} {
 function reply(body: string, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(body, { status, headers: { ...safeHeaders, ...extra } });
 }
-function redirect(value: string, age: number): Response {
-  return reply('', 303, { Location: '/yo-admin', 'Set-Cookie': cookie(value, age) });
+function redirect(value: string, age: number, returnProfile=false): Response {
+  return reply('', 303, { Location: returnProfile?'/?view=admin':'/yo-admin', 'Set-Cookie': cookie(value, age) });
 }
 function page(content: string, status = 200, extra: Record<string,string> = {}): Response {
   return reply(`<!doctype html><html lang="hy"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Community · Admin</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f9;color:#182b43;font:16px/1.55 system-ui,sans-serif}header{background:#173d75;color:#fff;padding:20px;font-weight:700}main{max-width:720px;margin:24px auto;padding:0 16px}.card{background:#fff;border:1px solid #dce5ef;border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 12px}p{margin:8px 0;color:#526781}input,button,select,textarea{font:inherit;width:100%;padding:12px;border:1px solid #c6d4e5;border-radius:10px;margin:6px 0}button{background:#2459a6;color:white;font-weight:650;cursor:pointer}a{color:#2459a6}h2{font-size:18px;margin:20px 0 10px}nav{display:flex;gap:16px;border-bottom:1px solid #dce5ef;padding:12px 0;flex-wrap:wrap}label{display:block;margin:10px 0}textarea{resize:vertical}details{border:1px solid #dce5ef;border-radius:12px;padding:12px;margin:12px 0}summary{font-weight:700;cursor:pointer;overflow-wrap:anywhere}.item{display:block;text-decoration:none;border-bottom:1px solid #dce5ef;padding:12px 4px;overflow-wrap:anywhere}.item small{display:block;color:#526781}.secondary{background:#fff;color:#2459a6}.note{font-size:13px;margin-top:24px}.message{white-space:pre-wrap;overflow-wrap:anywhere}.link{display:block;padding:10px 0}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #2459a6;outline-offset:3px}.ok{color:#08764d}.error{color:#a43434}</style><body><header>YO Community · Admin</header><main><section class="card">${content}</section></main></body></html>`, status, extra);
 }
-function login(message = '', status = 200): Response {
+function login(message = '', status = 200, returnProfile=false): Response {
   const nonce=formNonce();
-  return page(`<h1>Ադմինիստրատորի մուտք</h1><p>Մուտք գործեք պաշտպանված գաղտնաբառով։</p>${message ? '<p class="error">'+message+'</p>' : ''}<form method="post" action="/yo-admin">${nonce.field}<label>Գաղտնաբառ<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label><button type="submit">Մուտք</button></form>`, status, nonce.header);
+  return page(`<h1>Ադմինիստրատորի մուտք</h1><p>Մուտք գործեք պաշտպանված գաղտնաբառով։</p>${message ? '<p class="error">'+message+'</p>' : ''}<form method="post" action="/yo-admin">${nonce.field}${returnProfile?'<input type="hidden" name="returnProfile" value="1">':''}<label>Գաղտնաբառ<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label><button type="submit">Մուտք</button></form>`, status, nonce.header);
 }
 async function equal(a: string, b: string): Promise<boolean> {
   const [x,y] = await Promise.all([a,b].map(s => crypto.subtle.digest('SHA-256', enc.encode(s)).then(h => new Uint8Array(h))));
@@ -129,7 +130,7 @@ function older(rows:{id:number}[],base:string,key:string):string {
 async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promise<Response> {
   const n=formNonce();
   const logout=form(n.field,'logout','<button class="secondary">Ելք</button>');
-  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=categories">Կատեգորիաներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Համայնքային մոդերատորներ</a><a href="/yo-admin?panel=globalModerators">Համահարթակային մոդերատորներ</a><a href="/yo-admin?panel=limits">Սահմանաչափեր</a><a href="/yo-admin?panel=spaceRequests">Համայնք ստեղծելու հայտեր</a><a href="/yo-admin?panel=stats">Վիճակագրություն</a><a href="/">Հանրային նախադիտում</a></nav>';
+  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/?view=admin">Իմ ադմին էջը</a><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=categories">Կատեգորիաներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Համայնքային մոդերատորներ</a><a href="/yo-admin?panel=globalModerators">Համահարթակային մոդերատորներ</a><a href="/yo-admin?panel=limits">Սահմանաչափեր</a><a href="/yo-admin?panel=spaceRequests">Համայնք ստեղծելու հայտեր</a><a href="/yo-admin?panel=stats">Վիճակագրություն</a><a href="/">Հանրային նախադիտում</a></nav>';
   if(url.searchParams.get('panel')==='categories')return page(heading+await categoryAdminPanel(env,n.field)+logout,status,n.header);
   if(url.searchParams.get('panel')==='spaceRequests')return page(heading+await spaceRequestPanel(env,n.field,url)+logout,status,n.header);
   if(url.searchParams.get('panel')==='stats')return page(heading+await adminStatsPanel(env)+logout,status,n.header);
@@ -234,7 +235,8 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
   try {
     if(req.method==='GET'){
       const existing=await authenticated(req,env,signing);
-      return existing ? dashboard(env,existing,url,url.searchParams.get('saved')==='1'?'Փոփոխությունները պահպանվել են։':'') : login();
+      const profile=url.searchParams.get('return')==='profile';
+      return existing ? (profile?reply('',303,{Location:'/?view=admin'}):dashboard(env,existing,url,url.searchParams.get('saved')==='1'?'Փոփոխությունները պահպանվել են։':'')) : login('',200,profile);
     }
     if(req.method!=='POST') return reply('Method not allowed',405);
     // Some mobile webviews omit Origin or send null. A cross-origin request
@@ -274,10 +276,11 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
         return dashboard(env,existing,returnUrl,status===409?'Սահմանաչափը լրացել է կամ գործողությունն արդեն կատարվել է։':status===400?'Ստուգեք լրացված տվյալները և նորից փորձեք։':status===404?'Տվյալները չեն գտնվել։':'Գործողությունը չհաջողվեց։ Փորձեք կրկին կամ ստուգեք բազան։',status);
       }
     }
+    const returnProfile=f.get('returnProfile')==='1';
     const key=await budget(req,env,signing);
-    if(!key)return login('Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։',429);
+    if(!key)return login('Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։',429,returnProfile);
     const supplied=f.get('password')??'';
-    if(supplied.length>512 || !await equal(supplied,password)) return login('Սխալ գաղտնաբառ։',401);
+    if(supplied.length>512 || !await equal(supplied,password)) return login('Սխալ գաղտնաբառ։',401,returnProfile);
     let admin=await account(env);
     if(!admin){
       // First-admin provisioning is atomic and can happen only in an entirely empty user table.
@@ -286,13 +289,26 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
       await env.DB.prepare("INSERT INTO bbs_user(gid,email,username,password,salt,create_date) SELECT 1,?,?,?,'',? WHERE NOT EXISTS (SELECT 1 FROM bbs_user)").bind(INTERNAL_EMAIL,ACCOUNT,stored,stamp()).run();
       admin=await account(env);
     }
-    if(!validAdmin(admin))return login('Ադմին հաշվի ստեղծումը կամ մուտքը փակ է։',403);
+    if(!validAdmin(admin))return login('Ադմին հաշվի ստեղծումը կամ մուտքը փակ է։',403,returnProfile);
     const token=await issueAdminToken(signing,Number(admin.uid),Number(admin.token_version));
     await env.DB.prepare('DELETE FROM bbs_cache WHERE k=?').bind(key).run();
-    return redirect(token,TTL);
+    return redirect(token,TTL,returnProfile);
   } catch {
     return login('Տեխնիկական սխալ։ Ստուգեք տվյալների բազայի կարգավորումները։',503);
   }
+}
+
+// Account entry always resolves the real role server-side, even before the
+// browser's asynchronous admin-context check has completed.
+export async function yoAccount(req:Request,env:Env):Promise<Response>{
+  if(req.method!=='GET')return reply('Method not allowed',405);
+  if(new URL(req.url).protocol!=='https:')return reply('HTTPS required',403);
+  const signing=env.ADMIN_JWT_SECRET??env.JWT_SECRET;
+  try{
+    const admin=env.YO_ADMIN_PASSWORD&&env.YO_ADMIN_PASSWORD.length>=16&&signing&&signing.length>=32
+      ?await authenticated(req,env,signing):null;
+    return reply('',303,{Location:admin?'/?view=admin':'/yo-member',Vary:'Cookie'});
+  }catch{return reply('Account temporarily unavailable',503);}
 }
 
 // Separate authenticated context for the normal-looking community view. The
@@ -317,12 +333,26 @@ export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
         if(!space||(rawTopic!==null&&!topic))return json({error:'Invalid context'},400);
         return json({rights:await communityMessageRights(env,{uid:Number(a.uid),admin:true},space,topic,parseMessageIds(ids))});
       }
-      const nonce=randomHex();
-      return json({username:ACCOUNT,csrf:nonce,categories:(await categories(env)).filter(c=>c.enabled===1)},200,{'Set-Cookie':LIVE_CSRF+'='+nonce+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=600'});
+      const previous=getCookie(req,LIVE_CSRF)??'';
+      const nonce=/^[a-f0-9]{32}$/.test(previous)?previous:randomHex();
+      const profile=url.searchParams.get('profile')==='1'?await adminProfileSummary(env,Number(a.uid)):undefined;
+      return json({username:ACCOUNT,csrf:nonce,categories:(await categories(env)).filter(c=>c.enabled===1),...(profile?{profile}:{})},200,{'Set-Cookie':LIVE_CSRF+'='+nonce+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=600'});
     }
     const f=await readForm(req);if(!f)return json({error:'Invalid request'},400);
     const nonce=getCookie(req,LIVE_CSRF)??'',offered=f.get('csrf')??'';
     if(!/^[a-f0-9]{32}$/.test(nonce)||!await equal(nonce,offered))return json({error:'Refresh required'},403);
+    if(f.get('action')==='logout'){
+      await env.DB.prepare('UPDATE bbs_user SET token_version=token_version+1 WHERE uid=? AND token_version=?').bind(a.uid,a.token_version).run();
+      return json({ok:true},200,{'Set-Cookie':cookie('',0)});
+    }
+    if(f.get('action')==='postingSwitch'){
+      await moderateAction(env,{uid:Number(a.uid),admin:true},f);
+      return json({ok:true});
+    }
+    if(f.get('action')==='memberRegistration'){
+      await memberAdminAction(env,f);
+      return json({ok:true});
+    }
     if(f.get('action')==='createCommunity'){
       assertPublicCreation(f);
       const actor={uid:Number(a.uid),gid:1,banned:false};
