@@ -71,6 +71,34 @@ class MemberSchemaTests(unittest.TestCase):
         self.db.execute("DELETE FROM bbs_user WHERE uid=1")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM yo_member_sessions").fetchone(), (0,))
 
+class ModerationSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("CREATE TABLE bbs_user(uid INTEGER PRIMARY KEY)")
+        self.db.execute("INSERT INTO bbs_user VALUES (1)")
+        for path in [MIGRATION, MIGRATION.with_name("1001_yo_members.sql"), MIGRATION.with_name("1002_yo_moderation.sql")]:
+            self.db.executescript(path.read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,created_at,updated_at) VALUES (1,'member','test',?,0,0)", ("a"*64,))
+        self.db.execute("INSERT INTO yo_spaces(id,slug,title,kind,created_at) VALUES (1,'chat','Chat','chat',0)")
+        self.db.execute("INSERT INTO yo_messages(id,space_id,space_kind,author_uid,body,created_at) VALUES (1,1,'chat',1,'Test',0)")
+
+    def test_closed_posting_and_draft_default(self):
+        self.assertEqual(self.db.execute("SELECT posting_open FROM yo_member_settings").fetchone(), (0,))
+        self.assertEqual(self.db.execute("SELECT status FROM yo_messages").fetchone(), ("draft",))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE yo_member_settings SET posting_open=2")
+
+    def test_report_default_and_constraints(self):
+        self.db.execute("INSERT INTO yo_message_reports(message_id,reporter_uid,reason,created_at) VALUES (1,1,'privacy',0)")
+        self.assertEqual(self.db.execute("SELECT state FROM yo_message_reports").fetchone(), ("open",))
+        for values in [(1,1,"spam"),(2,1,"spam"),(1,2,"spam"),(1,1,"invalid")]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("INSERT INTO yo_message_reports(message_id,reporter_uid,reason,created_at) VALUES (?,?,?,0)", values)
+        self.db.execute("DELETE FROM yo_messages WHERE id=1")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM yo_message_reports").fetchone(), (0,))
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -1,5 +1,6 @@
 import type { Env } from './types/env';
 import { hashPassword, verifyClientPassword } from './core/auth';
+import { hasModeratorRole, composePanel, reportPanel, moderationPanel, submitMessage, submitReport, moderateAction, ModerationError } from './yo-moderation';
 
 const path='/yo-member';
 const TOKEN='__Host-yo_member_session';
@@ -40,10 +41,10 @@ function raw(body:string,status=200,extra:Record<string,string>={}):Response{
   return new Response(body,{status,headers:{...baseHeaders,'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",...extra}});
 }
 function redirect(location:string,session?:string,age=SESSION_TTL){return raw('',303,{Location:location,...(session===undefined?{}:{'Set-Cookie':setCookie(TOKEN,session,age)})});}
-function page(content:(field:string)=>string,status=200,script=false):Response{
-  const nonce=random(16), sn=random(16);
+function page(content:(field:string)=>string,status=200,script=false,providedNonce?:string):Response{
+  const nonce=providedNonce??random(16), sn=random(16);
   const field=hidden('csrf',nonce);
-  const css='*{box-sizing:border-box}body{margin:0;background:#eef3f9;color:#182b43;font:16px/1.55 system-ui,sans-serif}header{background:#173d75;color:#fff;padding:20px;font-weight:700}main{max-width:550px;margin:20px auto;padding:16px}section{padding:20px;background:white;border:1px solid #dce5ef;border-radius:16px}h1{font-size:22px;margin:0 0 12px}p{color:#526781}label{display:block;margin:12px 0}input:not([type=checkbox]),button{font:inherit;width:100%;min-height:44px;padding:10px;border:1px solid #c6d4e5;border-radius:10px;margin:6px 0}button{background:#2459a6;color:white;font-weight:650;cursor:pointer}button.secondary{background:#fff;color:#2459a6}a{color:#2459a6}nav{display:flex;gap:16px;flex-wrap:wrap;margin:16px 0}small{display:block;color:#536781}.error{color:#a43434}.ok{color:#08764d}.code{font-family:monospace;overflow-wrap:anywhere}input[readonly]{background:#f1f6fc}';
+  const css='*{box-sizing:border-box}body{margin:0;background:#eef3f9;color:#182b43;font:16px/1.55 system-ui,sans-serif}header{background:#173d75;color:#fff;padding:20px;font-weight:700}main{max-width:550px;margin:20px auto;padding:16px}section{padding:20px;background:white;border:1px solid #dce5ef;border-radius:16px}h1{font-size:22px;margin:0 0 12px}p{color:#526781}label{display:block;margin:12px 0}input:not([type=checkbox]),button,textarea,select{font:inherit;width:100%;min-height:44px;padding:10px;border:1px solid #c6d4e5;border-radius:10px;margin:6px 0}button{background:#2459a6;color:white;font-weight:650;cursor:pointer}button.secondary{background:#fff;color:#2459a6}a{color:#2459a6}nav{display:flex;gap:16px;flex-wrap:wrap;margin:16px 0}small{display:block;color:#536781}.error{color:#a43434}.ok{color:#08764d}.message{white-space:pre-wrap;overflow-wrap:anywhere}details{border:1px solid #dce5ef;border-radius:10px;padding:12px;margin:12px 0}summary{font-weight:650;cursor:pointer;overflow-wrap:anywhere}textarea{resize:vertical}.code{font-family:monospace;overflow-wrap:anywhere}input[readonly]{background:#f1f6fc}';
   const js=script?'<script nonce="'+sn+'">const el=document.getElementById("recovery-data");const u=document.getElementById("saved-user");const feedback=document.getElementById("copy-status");function data(){return "YO Community\\nՕգտանուն: "+u.value+"\\nՎերականգնման կոդ: "+el.value+"\\nՊահել անձնական և ապահով վայրում։\\n"}document.getElementById("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(data());feedback.textContent="Պատճենվել է։"}catch{el.select();feedback.textContent="Ընտրեք և պատճենեք կոդը ձեռքով։"}});document.getElementById("save").addEventListener("click",()=>{const link=document.createElement("a");const url=URL.createObjectURL(new Blob([data()],{type:"text/plain;charset=utf-8"}));link.href=url;link.download="YO_Recovery.txt";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});</script>':'';
   return raw('<!doctype html><html lang="hy"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Community · Անդամներ</title><style>'+css+'</style><body><header>YO Community</header><main><section>'+content(field)+'</section></main>'+js+'</body></html>',status,{
     'Set-Cookie':setCookie(NONCE,nonce,600),
@@ -58,7 +59,7 @@ async function isOpen(env:Env){const row=await env.DB.prepare('SELECT registrati
 async function registration(env:Env,message='',status=200){
   const open=await isOpen(env);
   return page(field=>'<h1>Գրանցում</h1>'+(message?'<p class="error">'+esc(message)+'</p>':'')+(open?
-    form(field,'register','<label>Օգտանուն (մականուն)<input name="handle" required minlength="3" maxlength="24" autocomplete="username" autocapitalize="none"></label><small>3–24 նիշ՝ հայերեն կամ լատինատառ անուն, թվեր և _։ Մի օգտագործեք իրական անուն կամ անձնական տվյալներ։</small>'+passwordFields()+'<p>Համայնքի կանոններ․ հարգալից շփում, առանց անձնական տվյալների տարածման, վիրավորանքի կամ վտանգավոր բովանդակության։ Գրելու իրավունքը դեռ փակ է։ <a href="/#about" target="_blank" rel="noopener noreferrer">Կարդալ ամբողջական կանոնները</a>։</p><label><input type="checkbox" name="rules" value="yes" required> Ընդունում եմ կանոնները և հասկանում եմ, որ հայտը պետք է հաստատվի։</label><button>Գրանցվել</button>'):'<p>Գրանցումն առայժմ փակ է։</p>')+menu(),status);
+    form(field,'register','<label>Օգտանուն (մականուն)<input name="handle" required minlength="3" maxlength="24" autocomplete="username" autocapitalize="none"></label><small>3–24 նիշ՝ հայերեն կամ լատինատառ անուն, թվեր և _։ Մի օգտագործեք իրական անուն կամ անձնական տվյալներ։</small>'+passwordFields()+'<p>Համայնքի կանոններ․ հարգալից շփում, առանց անձնական տվյալների տարածման, վիրավորանքի կամ վտանգավոր բովանդակության։ Հաստատված անդամների հաղորդագրությունները ենթակա են նախնական մոդերացիայի։ <a href="/#about" target="_blank" rel="noopener noreferrer">Կարդալ ամբողջական կանոնները</a>։</p><label><input type="checkbox" name="rules" value="yes" required> Ընդունում եմ կանոնները և հասկանում եմ, որ հայտը պետք է հաստատվի։</label><button>Գրանցվել</button>'):'<p>Գրանցումն առայժմ փակ է։</p>')+menu(),status);
 }
 function recoverPage(message='',status=200){return page(field=>'<h1>Վերականգնել մուտքը</h1>'+(message?'<p class="error">'+esc(message)+'</p>':'')+'<p>Մուտքագրեք գրանցման ընթացքում ստացած վերականգնման կոդը։ Նոր գաղտնաբառի հաստատումից հետո հին կոդը կչեղարկվի։</p>'+form(field,'recover','<label>Վերականգնման կոդ<input name="recovery" required maxlength="48" autocapitalize="characters" autocomplete="off"></label>'+passwordFields()+'<button>Վերականգնել</button>')+menu(),status);}
 function saved(user:string,code:string,created:boolean){
@@ -67,7 +68,7 @@ function saved(user:string,code:string,created:boolean){
 async function readForm(req:Request):Promise<URLSearchParams|null>{
   if(!(req.headers.get('Content-Type')??'').startsWith('application/x-www-form-urlencoded'))return null;
   const reader=req.body?.getReader();if(!reader)return null;let size=0,body='';const decoder=new TextDecoder();
-  while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();return null;}body+=decoder.decode(value,{stream:true});}
+  while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>32768){await reader.cancel();return null;}body+=decoder.decode(value,{stream:true});}
   return new URLSearchParams(body+decoder.decode());
 }
 async function throttle(env:Env,secret:string,label:string,value:string,window:number,max:number){
@@ -81,9 +82,27 @@ async function current(req:Request,env:Env):Promise<Member|null>{
   const token=cookie(req,TOKEN);if(!/^[a-f0-9]{64}$/.test(token))return null;
   return env.DB.prepare("SELECT a.uid,a.handle,a.state,a.session_version FROM yo_member_sessions s JOIN yo_member_accounts a ON a.uid=s.uid JOIN bbs_user u ON u.uid=a.uid WHERE s.token_hash=? AND s.expires_at>? AND s.version=a.session_version AND a.state IN ('pending','active') AND u.gid=6 AND u.ban_scope=0").bind(await digest(token),now()).first<Member>();
 }
-function memberPage(m:Member){
-  return page(field=>'<h1>Իմ էջը</h1><p>Օգտանուն՝ <strong>'+esc(m.handle)+'</strong></p><p class="ok">'+esc(labels[m.state])+'</p><p>Համայնքում հրապարակումներ կատարելու իրավունքն առայժմ փակ է։</p><a href="/">Բացել համայնքի նախադիտումը</a>'+form(field,'logout','<button class="secondary">Ելք</button>'));
+async function memberPage(env:Env,m:Member,notice=''){
+  const mod=m.state==='active'&&await hasModeratorRole(env,m.uid);
+  const recent=(await env.DB.prepare('SELECT m.id,m.body,m.status,s.title FROM yo_messages m JOIN yo_spaces s ON s.id=m.space_id WHERE m.author_uid=? ORDER BY m.id DESC LIMIT 20').bind(m.uid).all<{id:number;body:string;status:string;title:string}>()).results;
+  const statusText:Record<string,string>={draft:'Սպասում է մոդերացիայի',published:'Հրապարակված',hidden:'Թաքցված',archived:'Մերժված / արխիվացված'};
+  return page(field=>'<h1>Իմ էջը</h1><p>Օգտանուն՝ <strong>'+esc(m.handle)+'</strong></p><p class="ok">'+esc(labels[m.state])+'</p>'+(notice?'<p class="ok">'+esc(notice)+'</p>':'')+'<p>Քննարկումներին մասնակցությունը հնարավոր է միայն հաստատված հաշիվներով և ադմինի կողմից հրապարակումների բաց լինելու դեպքում։ Հաղորդագրությունները ենթակա են նախնական մոդերացիայի։</p><nav><a href="/">Բացել համայնքը</a>'+(mod?'<a href="/yo-member?view=moderation">Մոդերացիա</a>':'')+'</nav>'+ (recent.length?'<h2>Իմ հաղորդագրությունները</h2>'+recent.map(r=>'<details><summary>'+esc(r.title)+' · '+esc(statusText[r.status]??r.status)+'</summary><p class="message">'+esc(r.body)+'</p></details>').join(''):'')+form(field,'logout','<button class="secondary">Ելք</button>'));
 }
+async function memberToolPage(env:Env,m:Member,url:URL,notice=''){
+  const view=url.searchParams.get('view'),n=random(16),field=hidden('csrf',n);
+  if(m.state!=='active')return memberPage(env,m,'Մասնակցությունը հասանելի է միայն ադմինի հաստատումից հետո։');
+  try{
+    let content='';
+    if(view==='compose')content=await composePanel(env,url,field);
+    else if(view==='report')content=await reportPanel(env,url,field);
+    else if(view==='moderation'){
+      if(!await hasModeratorRole(env,m.uid))return memberPage(env,m,'Մոդերացիայի իրավունք չկա։');
+      content=await moderationPanel(env,{uid:m.uid,admin:false},field,url);
+    }else return memberPage(env,m,notice);
+    return page(()=> (notice?'<p class="ok">'+esc(notice)+'</p>':'')+content+'<nav><a href="/yo-member">Իմ էջը</a><a href="/">Համայնք</a></nav>',200,false,n);
+  }catch{return memberPage(env,m,'Գործողությունն անհասանելի է։');}
+}
+
 const DUMMY='pbkdf2$sha256$600000$'+'0'.repeat(32)+'$'+'0'.repeat(64);
 export async function yoMember(req:Request,env:Env):Promise<Response>{
   const secret=env.ADMIN_JWT_SECRET??env.JWT_SECRET;
@@ -94,7 +113,7 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       const view=url.searchParams.get('view');
       if(view==='register')return await registration(env);
       if(view==='recover')return recoverPage();
-      const m=await current(req,env);return m?memberPage(m):login();
+      const m=await current(req,env);return m?await memberToolPage(env,m,url,url.searchParams.get('saved')==='1'?'Գործողությունը պահպանվել է։':''):login(view==='compose'||view==='report'||view==='moderation'?'Մուտք գործեք և բացեք համապատասխան գործիքը համայնքից։':'');
     }
     if(req.method!=='POST')return raw('Method not allowed',405);
     const origin=req.headers.get('Origin'), site=req.headers.get('Sec-Fetch-Site');
@@ -106,6 +125,17 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
     if(action==='logout'){
       const token=cookie(req,TOKEN);if(/^[a-f0-9]{64}$/.test(token))await env.DB.prepare('DELETE FROM yo_member_sessions WHERE token_hash=?').bind(await digest(token)).run();
       return redirect(path,'',0);
+    }
+    if(action==='submitMessage'||action==='reportMessage'||action==='reviewMessage'||action==='reviewReport'){
+      const m=await current(req,env);
+      if(!m||m.state!=='active')return login('Այս գործողության համար անհրաժեշտ է հաստատված անդամի մուտք։',403);
+      const label=action==='submitMessage'?'post':action==='reportMessage'?'report':'review';
+      if(!await throttle(env,secret,label,String(m.uid),900,label==='post'?8:label==='report'?10:80))return await memberPage(env,m,'Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։');
+      try{
+        if(action==='submitMessage'){await submitMessage(env,m.uid,f);return redirect(path+'?saved=1');}
+        if(action==='reportMessage'){await submitReport(env,m.uid,f);return redirect(path+'?saved=1');}
+        await moderateAction(env,{uid:m.uid,admin:false},f);return redirect(path+'?view=moderation&saved=1');
+      }catch(e){if(e instanceof ModerationError)return await memberPage(env,m,'Գործողությունը չհաջողվեց։ Ստուգեք տվյալները կամ ձեր իրավունքները։');throw e;}
     }
     if(action==='register'){
       if(!await isOpen(env))return await registration(env,'Գրանցումը փակ է։',403);

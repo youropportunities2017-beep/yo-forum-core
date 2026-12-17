@@ -1,6 +1,6 @@
 import type { Env } from './types/env';
 
-// Read-only YO Alpha API. Exposes only public, published spaces and staff publications.
+// Read-only YO Alpha API. Exposes only public, published spaces and approved publications.
 // Never return account email, IP, roles or moderation records.
 const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' };
 function json(data: unknown, status = 200): Response {
@@ -25,7 +25,9 @@ export async function yoRead(request: Request, env: Env): Promise<Response> {
   try {
     if (path === '/api/yo/spaces') {
       const rows = await db.prepare("SELECT id, slug, title, description, kind, sort_order FROM yo_spaces WHERE " + publicSpace + " AND id < ? ORDER BY id DESC LIMIT ?").bind(before, limit + 1).all<{ id: number }>();
-      return page(rows.results, limit);
+      let postingOpen=false;
+      try{postingOpen=(await db.prepare('SELECT posting_open FROM yo_member_settings WHERE id=1').first<{posting_open:number}>())?.posting_open===1;}catch{/* Closed by default before migration. */}
+      return page(rows.results,limit,{postingOpen});
     }
     const match = /^\/api\/yo\/spaces\/([1-9][0-9]*)\/(topics|messages)$/.exec(path);
     if (!match) return json({ error: 'Not found' }, 404);
@@ -49,14 +51,14 @@ export async function yoRead(request: Request, env: Env): Promise<Response> {
     } else if (rawTopic !== null) {
       return json({ error: 'Invalid topic' }, 400);
     }
-    const rows = await db.prepare(visibleTopics + "SELECT m.id, m.body, m.pinned, m.created_at, m.edited_at, 'YO Community' AS author FROM yo_messages m JOIN yo_spaces s ON s.id = m.space_id JOIN bbs_user u ON u.uid = m.author_uid AND u.gid=1 AND u.ban_scope=0 WHERE m.space_id = ? AND s.visibility = 'public' AND s.status = 'published' AND m.status = 'published' AND m.id < ? AND ((? IS NULL AND m.topic_id IS NULL) OR (m.topic_id = ? AND m.topic_id IN (SELECT id FROM visible))) ORDER BY m.id DESC LIMIT ?").bind(id, id, id, before, topic, topic, limit + 1).all<{ id: number }>();
+    const rows = await db.prepare(visibleTopics + "SELECT m.id, m.body, m.pinned, m.created_at, m.edited_at, CASE WHEN u.gid=1 THEN 'YO Community' ELSE ma.handle END AS author FROM yo_messages m JOIN yo_spaces s ON s.id = m.space_id JOIN bbs_user u ON u.uid=m.author_uid AND u.ban_scope=0 LEFT JOIN yo_member_accounts ma ON ma.uid=u.uid WHERE (u.gid=1 OR (u.gid=6 AND ma.state='active')) AND m.space_id = ? AND s.visibility = 'public' AND s.status = 'published' AND m.status = 'published' AND m.id < ? AND ((? IS NULL AND m.topic_id IS NULL) OR (m.topic_id = ? AND m.topic_id IN (SELECT id FROM visible))) ORDER BY m.id DESC LIMIT ?").bind(id, id, id, before, topic, topic, limit + 1).all<{ id: number }>();
     return page(rows.results, limit);
   } catch {
     return json({ error: 'Service unavailable' }, 503);
   }
 }
-function page<T extends { id: number }>(rows: T[], limit: number): Response {
+function page<T extends { id: number }>(rows: T[], limit: number,extra:Record<string,unknown>={}): Response {
   const items = rows.slice(0, limit);
-  return json({ items, nextBefore: rows.length > limit ? items[items.length - 1]?.id ?? null : null });
+  return json({items,nextBefore:rows.length>limit?items[items.length-1]?.id??null:null,...extra});
 }
 
