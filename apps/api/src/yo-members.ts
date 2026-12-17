@@ -1,5 +1,7 @@
 import type { Env } from './types/env';
 import { hashPassword, verifyClientPassword } from './core/auth';
+import { memberSpaceLists,memberSpacesPanel,requestSpace,inviteLocalModerator,respondLocalInvite,removeOwnerModerator,revokeLocalInvite } from './yo-ownership';
+import { GovernanceError } from './yo-governance';
 import { hasModeratorRole, composePanel, reportPanel, moderationPanel, submitMessage, submitReport, moderateAction, ModerationError } from './yo-moderation';
 
 const path='/yo-member';
@@ -103,16 +105,18 @@ async function current(req:Request,env:Env):Promise<Member|null>{
 }
 async function memberPage(env:Env,m:Member,notice=''){
   const mod=m.state==='active'&&await hasModeratorRole(env,m.uid);
+  const mySpaces=m.state==='active'?await memberSpaceLists(env,m.uid):'';
   const recent=(await env.DB.prepare('SELECT m.id,m.body,m.status,s.title FROM yo_messages m JOIN yo_spaces s ON s.id=m.space_id WHERE m.author_uid=? ORDER BY m.id DESC LIMIT 20').bind(m.uid).all<{id:number;body:string;status:string;title:string}>()).results;
   const statusText:Record<string,string>={draft:'Սպասում է մոդերացիայի',published:'Հրապարակված',hidden:'Թաքցված',archived:'Մերժված / արխիվացված'};
-  return page(field=>'<h1>Իմ էջը</h1><p>Օգտանուն՝ <strong>'+esc(m.handle)+'</strong></p><p class="ok">'+esc(labels[m.state])+'</p>'+(notice?'<p class="ok">'+esc(notice)+'</p>':'')+'<p>Քննարկումներին մասնակցությունը հնարավոր է միայն հաստատված հաշիվներով և ադմինի կողմից հրապարակումների բաց լինելու դեպքում։ Հաղորդագրությունները ենթակա են նախնական մոդերացիայի։</p><nav><a href="/">Բացել համայնքը</a>'+(mod?'<a href="/yo-member?view=moderation">Մոդերացիա</a>':'')+'</nav>'+ (recent.length?'<h2>Իմ հաղորդագրությունները</h2>'+recent.map(r=>'<details><summary>'+esc(r.title)+' · '+esc(statusText[r.status]??r.status)+'</summary><p class="message">'+esc(r.body)+'</p></details>').join(''):'')+form(field,'logout','<button class="secondary">Ելք</button>'));
+  return page(field=>'<h1>Իմ էջը</h1><p>Օգտանուն՝ <strong>'+esc(m.handle)+'</strong></p><p class="ok">'+esc(labels[m.state])+'</p>'+(notice?'<p class="ok">'+esc(notice)+'</p>':'')+'<p>Քննարկումներին մասնակցությունը հնարավոր է միայն հաստատված հաշիվներով և ադմինի կողմից հրապարակումների բաց լինելու դեպքում։ Հաղորդագրությունները ենթակա են նախնական մոդերացիայի։</p><nav><a href="/">Բացել համայնքը</a>'+(mod?'<a href="/yo-member?view=moderation">Մոդերացիա</a>':'')+'</nav>'+mySpaces+ (recent.length?'<h2>Իմ հաղորդագրությունները</h2>'+recent.map(r=>'<details><summary>'+esc(r.title)+' · '+esc(statusText[r.status]??r.status)+'</summary><p class="message">'+esc(r.body)+'</p></details>').join(''):'')+form(field,'logout','<button class="secondary">Ելք</button>'));
 }
 async function memberToolPage(env:Env,m:Member,url:URL,notice=''){
   const view=url.searchParams.get('view'),n=random(16),field=hidden('csrf',n);
   if(m.state!=='active')return memberPage(env,m,'Մասնակցությունը հասանելի է միայն ադմինի հաստատումից հետո։');
   try{
     let content='';
-    if(view==='compose')content=await composePanel(env,url,field);
+    if(view==='spaces')content=await memberSpacesPanel(env,m.uid,field);
+    else if(view==='compose')content=await composePanel(env,url,field,m.uid);
     else if(view==='report')content=await reportPanel(env,url,field);
     else if(view==='moderation'){
       if(!await hasModeratorRole(env,m.uid))return memberPage(env,m,'Մոդերացիայի իրավունք չկա։');
@@ -132,7 +136,7 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       const view=url.searchParams.get('view');
       if(view==='register')return await registration(env);
       if(view==='recover')return recoverPage();
-      const m=await current(req,env);return m?await memberToolPage(env,m,url,url.searchParams.get('saved')==='1'?'Գործողությունը պահպանվել է։':''):login(view==='compose'||view==='report'||view==='moderation'?'Մուտք գործեք և բացեք համապատասխան գործիքը համայնքից։':'');
+      const m=await current(req,env);return m?await memberToolPage(env,m,url,url.searchParams.get('saved')==='1'?'Գործողությունը պահպանվել է։':''):login(view==='compose'||view==='report'||view==='moderation'||view==='spaces'?'Մուտք գործեք և բացեք համապատասխան գործիքը համայնքից։':'');
     }
     if(req.method!=='POST')return raw('Method not allowed',405);
     const origin=req.headers.get('Origin'), site=req.headers.get('Sec-Fetch-Site');
@@ -145,6 +149,19 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
     if(action==='logout'){
       const token=cookie(req,TOKEN);if(/^[a-f0-9]{64}$/.test(token))await env.DB.prepare('DELETE FROM yo_member_sessions WHERE token_hash=?').bind(await digest(token)).run();
       return redirect(path,'',0);
+    }
+    if(action==='requestSpace'||action==='inviteLocalModerator'||action==='respondLocalInvite'||action==='removeOwnerModerator'||action==='revokeLocalInvite'){
+      const m=await current(req,env);
+      if(!m||m.state!=='active')return login('Այս գործողության համար անհրաժեշտ է հաստատված անդամի մուտք։',403);
+      if(!await throttle(env,secret,'space-governance',String(m.uid),900,12))return await memberPage(env,m,'Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։');
+      try{
+        if(action==='requestSpace')await requestSpace(env,m.uid,f);
+        else if(action==='inviteLocalModerator')await inviteLocalModerator(env,m.uid,f);
+        else if(action==='respondLocalInvite')await respondLocalInvite(env,m.uid,f);
+        else if(action==='removeOwnerModerator')await removeOwnerModerator(env,m.uid,f);
+        else await revokeLocalInvite(env,m.uid,f);
+        return redirect(path+'?view=spaces&saved=1');
+      }catch(e){if(e instanceof GovernanceError)return await memberPage(env,m,'Հայտը կամ գործողությունը չի կատարվել։ Ստուգիր տվյալները, սահմանաչափը և իրավունքները։');throw e;}
     }
     if(action==='submitMessage'||action==='reportMessage'||action==='reviewMessage'||action==='reviewReport'){
       const m=await current(req,env);

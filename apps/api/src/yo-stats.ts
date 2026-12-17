@@ -5,6 +5,7 @@ import type { Env } from './types/env';
 export const publicStatLabels={
   members:'Հաստատված անդամներ',
   globalModerators:'Համահարթակային մոդերատորներ',
+  owners:'Համայնքների սեփականատերեր',
   communityModerators:'Համայնքային մոդերատորներ',
   chats:'Ընդհանուր չատեր',
   communities:'Թեմատիկ համայնքներ',
@@ -31,6 +32,7 @@ export async function publicStats(env:Env){
     SELECT
       (SELECT COUNT(*) FROM active_members) members,
       (SELECT COUNT(*) FROM yo_global_moderators g JOIN active_members a ON a.uid=g.uid) globalModerators,
+      (SELECT COUNT(DISTINCT o.uid) FROM yo_space_owners o JOIN active_members a ON a.uid=o.uid JOIN public_spaces s ON s.id=o.space_id) owners,
       (SELECT COUNT(DISTINCT r.uid) FROM yo_space_roles r JOIN active_members a ON a.uid=r.uid JOIN public_spaces s ON s.id=r.space_id WHERE r.can_moderate=1) communityModerators,
       (SELECT COUNT(*) FROM public_spaces WHERE kind='chat') chats,
       (SELECT COUNT(*) FROM public_spaces WHERE kind='topic_chat') communities,
@@ -65,8 +67,9 @@ export async function adminStatsPanel(env:Env){
     (SELECT COUNT(*) FROM yo_spaces WHERE status='draft') draftSpaces,
     (SELECT COUNT(*) FROM yo_spaces WHERE status='archived') archivedSpaces,
     (SELECT COUNT(*) FROM yo_messages m JOIN yo_member_accounts a ON a.uid=m.author_uid WHERE m.status='draft') pendingPosts,
-    (SELECT COUNT(*) FROM yo_message_reports WHERE state='open') openReports`).first<Record<string,number>>();
-  const privateLabels={pending:'Սպասող գրանցումներ',suspended:'Կասեցված հաշիվներ',draftSpaces:'Սևագիր տարածքներ',archivedSpaces:'Արխիվացված տարածքներ',pendingPosts:'Սպասող անդամային հրապարակումներ',openReports:'Բաց բողոքներ'};
+    (SELECT COUNT(*) FROM yo_message_reports WHERE state='open') openReports,
+    (SELECT COUNT(*) FROM yo_space_requests WHERE status='pending') pendingSpaceRequests`).first<Record<string,number>>();
+  const privateLabels={pending:'Սպասող գրանցումներ',suspended:'Կասեցված հաշիվներ',draftSpaces:'Սևագիր տարածքներ',archivedSpaces:'Արխիվացված տարածքներ',pendingPosts:'Սպասող անդամային հրապարակումներ',openReports:'Բաց բողոքներ',pendingSpaceRequests:'Համայնք ստեղծելու սպասող հայտեր'};
   if(!privateCounts)throw Error('Statistics unavailable');
   const cells=(labels:Record<string,string>,values:Record<string,number>)=>Object.entries(labels).map(([key,label])=>'<div class="stat"><strong>'+Number(values[key]??0)+'</strong><small>'+label+'</small></div>').join('');
   return '<style>.stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stat{padding:12px;background:#eef3f9;border:1px solid #dce5ef;border-radius:10px}.stat strong{display:block;font-size:24px}.stat small{color:#526781;overflow-wrap:anywhere}</style><h2>📊 Համայնքը թվերով</h2><p>Հանրային ցուցանիշներ · միայն հաստատված հաշիվներ և տեսանելի բովանդակություն</p><div class="stat-grid">'+cells(publicStatLabels,counts)+'</div><h2>Ներքին վիճակագրություն</h2><p>Միայն գլխավոր ադմինի համար</p><div class="stat-grid">'+cells(privateLabels,privateCounts)+'</div>';

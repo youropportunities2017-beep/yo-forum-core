@@ -126,6 +126,40 @@ class GovernanceSchemaTests(unittest.TestCase):
         self.db.execute("DELETE FROM yo_member_accounts WHERE uid=2")
         self.assertEqual(self.db.execute("SELECT count(*) FROM yo_global_moderators").fetchone(), (0,))
 
+class OwnershipSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("CREATE TABLE bbs_user(uid INTEGER PRIMARY KEY)")
+        self.db.executemany("INSERT INTO bbs_user VALUES (?)", [(1,), (2,), (3,)])
+        for name in ("1000_yo_community.sql","1001_yo_members.sql","1002_yo_moderation.sql","1003_yo_governance.sql","1004_yo_community_controls.sql"):
+            self.db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
+        for uid in (2,3):
+            self.db.execute("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,created_at,updated_at) VALUES (?,?,'test',?,0,0)", (uid,"member"+str(uid),str(uid)*64))
+        self.db.execute("INSERT INTO yo_spaces(id,slug,title,kind,created_at) VALUES (1,'channel','Channel','channel',0)")
+
+    def test_ownership_and_requests(self):
+        self.db.execute("INSERT INTO yo_space_requests(requester_uid,title,kind,created_at) VALUES (2,'Channel','channel',0)")
+        self.assertEqual(self.db.execute("SELECT status,space_id FROM yo_space_requests").fetchone(), ("pending",None))
+        self.db.execute("INSERT INTO yo_space_owners VALUES (1,2,0)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO yo_space_owners VALUES (1,3,0)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO yo_space_owners VALUES (2,1,0)")
+
+    def test_invitation_and_grant_integrity(self):
+        self.db.execute("INSERT INTO yo_role_invites(space_id,inviter_uid,invitee_uid,created_at,expires_at) VALUES (1,2,3,0,10)")
+        self.assertEqual(self.db.execute("SELECT state,accept_token FROM yo_role_invites").fetchone(), ("pending",None))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO yo_role_invites(space_id,inviter_uid,invitee_uid,created_at,expires_at) VALUES (1,2,2,0,10)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO yo_owner_appointments VALUES(1,3,2)")
+        self.db.execute("INSERT INTO yo_space_roles(space_id,uid,can_moderate) VALUES(1,3,1)")
+        self.db.execute("INSERT INTO yo_owner_appointments VALUES(1,3,2)")
+        self.db.execute("DELETE FROM yo_space_roles WHERE space_id=1 AND uid=3")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM yo_owner_appointments").fetchone(), (0,))
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -11,9 +11,9 @@
 --   pnpm --filter @freeidx/api db:apply && pnpm --filter @freeidx/api db:schema:dump
 -- 并把 migrations/ 与 schema.sql 一起提交。
 --
--- 对象统计：47 表 / 87 索引
+-- 对象统计：51 表 / 92 索引
 
--- ===== 表（47）=====
+-- ===== 表（51）=====
 CREATE TABLE bbs_ad_slot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position TEXT NOT NULL DEFAULT '',
@@ -543,6 +543,45 @@ CREATE TABLE yo_moderation_log (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE yo_owner_appointments (
+  space_id INTEGER NOT NULL,
+  uid INTEGER NOT NULL,
+  appointed_by INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  PRIMARY KEY(space_id,uid),
+  FOREIGN KEY(space_id,uid) REFERENCES yo_space_roles(space_id,uid) ON DELETE CASCADE
+);
+
+CREATE TABLE yo_role_invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  space_id INTEGER NOT NULL REFERENCES yo_spaces(id) ON DELETE CASCADE,
+  inviter_uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  invitee_uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','accepted','declined','revoked')),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  accept_token TEXT,
+  CHECK(inviter_uid<>invitee_uid)
+);
+
+CREATE TABLE yo_space_owners (
+  space_id INTEGER PRIMARY KEY REFERENCES yo_spaces(id) ON DELETE CASCADE,
+  uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  assigned_at INTEGER NOT NULL
+);
+
+CREATE TABLE yo_space_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  requester_uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 120),
+  description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=2000),
+  kind TEXT NOT NULL CHECK(kind IN ('chat','topic_chat','channel')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  space_id INTEGER REFERENCES yo_spaces(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  reviewed_at INTEGER,
+  reviewer_uid INTEGER REFERENCES bbs_user(uid) ON DELETE SET NULL
+);
+
 CREATE TABLE yo_space_roles (
   space_id INTEGER NOT NULL REFERENCES yo_spaces(id),
   uid INTEGER NOT NULL REFERENCES bbs_user(uid) ON DELETE CASCADE,
@@ -581,7 +620,7 @@ CREATE TABLE yo_topics (
   FOREIGN KEY(space_id, parent_id, parent_depth) REFERENCES yo_topics(space_id, id, depth)
 );
 
--- ===== 索引（87）=====
+-- ===== 索引（92）=====
 CREATE INDEX bbs_ad_slot_position ON bbs_ad_slot (position, enabled, sort);
 
 CREATE INDEX bbs_announcement_isshow ON bbs_announcement (isshow, aid);
@@ -750,7 +789,17 @@ CREATE INDEX yo_messages_feed_idx ON yo_messages(space_id, topic_id, status, id)
 
 CREATE INDEX yo_reports_state_idx ON yo_message_reports(state,id);
 
+CREATE INDEX yo_role_invites_inbox_idx ON yo_role_invites(invitee_uid,state,id);
+
+CREATE INDEX yo_role_invites_space_idx ON yo_role_invites(space_id,state,id);
+
 CREATE INDEX yo_roles_user_idx ON yo_space_roles(uid, space_id);
+
+CREATE INDEX yo_space_owners_uid_idx ON yo_space_owners(uid,space_id);
+
+CREATE INDEX yo_space_requests_state_idx ON yo_space_requests(status,id);
+
+CREATE INDEX yo_space_requests_user_idx ON yo_space_requests(requester_uid,status,id);
 
 CREATE INDEX yo_spaces_public_idx ON yo_spaces(visibility, status, sort_order, id);
 

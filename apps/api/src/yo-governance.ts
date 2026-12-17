@@ -2,7 +2,7 @@ import type { Env } from './types/env';
 const fields=[
   ['global_moderator_limit','Համահարթակային մոդերատորների ընդհանուր թիվը',10],
   ['community_moderator_limit','Մեկ համայնքի մոդերատորների թիվը',5],
-  ['member_space_limit','Մեկ անդամի ստեղծած համայնքների թիվը (սեփականատիրոջ գործառույթը միացնելուց հետո)',3],
+  ['member_space_limit','Մեկ անդամի ստեղծած համայնքների և սպասող հայտերի ընդհանուր թիվը',3],
   ['root_topic_limit','Մեկ թեմատիկ համայնքի հիմնական թեմաների թիվը',50],
   ['child_topic_limit','Մեկ թեմայի անմիջական ենթաթեմաների թիվը',20],
 ] as const;
@@ -23,7 +23,7 @@ function id(v:string|null){if(!v||!/^[1-9][0-9]*$/.test(v)||!Number.isSafeIntege
 export async function governancePanel(env:Env,nonce:string){
   const values=await env.DB.prepare('SELECT * FROM yo_governance_settings WHERE id=1').first<Record<string,number>>();
   if(!values)throw new GovernanceError(503,'Migration required');
-  return '<h2>Սահմանաչափեր</h2><p>Սահմանները նվազեցնելը չի ջնջում առկա տվյալները։ 0 արժեքը փակում է տվյալ տեսակի նոր ավելացումները։ Արխիվացված թեմաները չեն հաշվվում։ Սեփականատերերի համայնքների սահմանը կգործի սեփականատիրոջ համակարգը ներդնելուց հետո։</p><form method="post" action="/yo-admin">'+nonce+'<input type="hidden" name="action" value="saveLimits">'+fields.map(([key,label,initial])=>'<label>'+esc(label)+'<input type="number" name="'+key+'" min="0" max="1000" step="1" required value="'+esc(values[key]??initial)+'"></label>').join('')+'<button>Պահպանել սահմանաչափերը</button></form>';
+  return '<h2>Սահմանաչափեր</h2><p>Սահմանները նվազեցնելը չի ջնջում առկա տվյալները։ 0 արժեքը փակում է տվյալ տեսակի նոր ավելացումները։ Արխիվացված թեմաները չեն հաշվվում։ Սեփականատիրոջ սահմանում հաշվվում են նաև արխիվացված տարածքները և սպասող հայտերը։</p><form method="post" action="/yo-admin">'+nonce+'<input type="hidden" name="action" value="saveLimits">'+fields.map(([key,label,initial])=>'<label>'+esc(label)+'<input type="number" name="'+key+'" min="0" max="1000" step="1" required value="'+esc(values[key]??initial)+'"></label>').join('')+'<button>Պահպանել սահմանաչափերը</button></form>';
 }
 export async function saveLimits(env:Env,adminUid:number,f:URLSearchParams){
   const values=fields.map(([key])=>{const v=f.get(key);if(v===null||! /^(0|[1-9][0-9]{0,3})$/.test(v)||Number(v)>1000)throw new GovernanceError(400,'Invalid limits');return Number(v)});
