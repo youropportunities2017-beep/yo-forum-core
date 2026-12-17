@@ -7,6 +7,7 @@ import { memberAdminPanel, memberAdminAction } from './yo-members';
 import { infoAdminPanel, infoAdminAction } from './yo-info';
 import { moderationPanel, moderateAction, rolePanel, roleAction } from './yo-moderation';
 import { governancePanel, saveLimits, globalModeratorPanel, globalModeratorAction, GovernanceError } from './yo-governance';
+import { adminStatsPanel } from './yo-stats';
 import type { SpaceKind, SpaceStatus } from './yo-permissions';
 
 const ACCOUNT = 'YOAdmin';
@@ -124,7 +125,8 @@ function older(rows:{id:number}[],base:string,key:string):string {
 async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promise<Response> {
   const n=formNonce();
   const logout=form(n.field,'logout','<button class="secondary">Ելք</button>');
-  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Համայնքային մոդերատորներ</a><a href="/yo-admin?panel=globalModerators">Համահարթակային մոդերատորներ</a><a href="/yo-admin?panel=limits">Սահմանաչափեր</a><a href="/">Հանրային նախադիտում</a></nav>';
+  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Համայնքային մոդերատորներ</a><a href="/yo-admin?panel=globalModerators">Համահարթակային մոդերատորներ</a><a href="/yo-admin?panel=limits">Սահմանաչափեր</a><a href="/yo-admin?panel=stats">Վիճակագրություն</a><a href="/">Հանրային նախադիտում</a></nav>';
+  if(url.searchParams.get('panel')==='stats')return page(heading+await adminStatsPanel(env)+logout,status,n.header);
   if(url.searchParams.get('panel')==='limits')return page(heading+await governancePanel(env,n.field)+logout,status,n.header);
   if(url.searchParams.get('panel')==='globalModerators')return page(heading+await globalModeratorPanel(env,n.field,url)+logout,status,n.header);
   if(url.searchParams.get('panel')==='moderation')return page(heading+await moderationPanel(env,{uid:admin.uid,admin:true},n.field,url)+logout,status,n.header);

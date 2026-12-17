@@ -11,6 +11,7 @@ import { yoAdmin } from './yo-admin';
 import { yoMember } from './yo-members';
 import { yoRead } from './yo-read';
 import { yoInfo } from './yo-info';
+import { yoStats } from './yo-stats';
 import { D1b } from './core/db';
 import { Cache } from './core/cache';
 import { edgeCache, setSwrDispatcher, shellCache } from './core/cache/edge';
@@ -509,6 +510,7 @@ export default {
     if (path === '/yo-admin') return yoAdmin(request, env);
     if (path === '/yo-member') return yoMember(request, env);
     if (path === '/api/yo/info') return yoInfo(request, env);
+    if (path === '/api/yo/stats') return yoStats(request, env);
     if (path === '/api/yo/spaces' || /^\/api\/yo\/spaces\/[1-9][0-9]*\/(topics|messages)$/.test(path)) return yoRead(request, env);
     if (path === '/yo-setup') return env.YO_ADMIN_PASSWORD ? new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } }) : yoSetup(request, env);
     // Public read-only shell; no member posting, private messaging or upstream APIs.
@@ -518,7 +520,7 @@ export default {
         headers.set('Cache-Control', 'no-store');
         headers.set('X-Robots-Tag', 'noindex, nofollow');
         headers.set('X-Content-Type-Options', 'nosniff');
-        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-v7cgeXg5QgASrUZ3ZNwE4S6514RPz4PP5ASswfEgeds='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-WIMwAs/pO0sCA6ct7mHymaKHC4EyzNVY2FWjedbZKUc='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return new Response(asset.body, { status: asset.status, headers });
       });
     }
