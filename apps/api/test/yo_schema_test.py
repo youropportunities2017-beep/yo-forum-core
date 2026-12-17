@@ -99,6 +99,33 @@ class ModerationSchemaTests(unittest.TestCase):
         self.db.execute("DELETE FROM yo_messages WHERE id=1")
         self.assertEqual(self.db.execute("SELECT count(*) FROM yo_message_reports").fetchone(), (0,))
 
+class GovernanceSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("CREATE TABLE bbs_user(uid INTEGER PRIMARY KEY)")
+        self.db.executemany("INSERT INTO bbs_user VALUES (?)", [(1,), (2,)])
+        for name in ("1000_yo_community.sql", "1001_yo_members.sql", "1002_yo_moderation.sql", "1003_yo_governance.sql"):
+            self.db.executescript(MIGRATION.with_name(name).read_text(encoding="utf-8"))
+
+    def test_governance_defaults_and_bounds(self):
+        self.assertEqual(self.db.execute("SELECT global_moderator_limit,community_moderator_limit,member_space_limit,root_topic_limit,child_topic_limit FROM yo_governance_settings").fetchone(), (10,5,3,50,20))
+        for value in (-1, 1001):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("UPDATE yo_governance_settings SET root_topic_limit=?", (value,))
+        self.db.execute("UPDATE yo_governance_settings SET root_topic_limit=0")
+
+    def test_global_moderator_account_integrity(self):
+        self.db.execute("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,created_at,updated_at) VALUES (2,'member','test',?,0,0)", ("a"*64,))
+        self.db.execute("INSERT INTO yo_global_moderators VALUES (2,1,0)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO yo_global_moderators VALUES (2,1,0)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO yo_global_moderators VALUES (1,1,0)")
+        self.db.execute("DELETE FROM yo_member_accounts WHERE uid=2")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM yo_global_moderators").fetchone(), (0,))
+
 if __name__ == "__main__":
     unittest.main()
 

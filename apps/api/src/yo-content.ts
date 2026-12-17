@@ -1,4 +1,5 @@
 import type { Env } from './types/env';
+import { topicCapacity } from './yo-governance';
 import { permits, type Actor, type Space } from './yo-permissions';
 import { YoWriteError } from './yo-write';
 
@@ -33,10 +34,12 @@ export class YoContent {
     // Public reads independently enforce all ancestor visibility.
     const topic = await this.db.prepare('SELECT id FROM yo_topics WHERE space_id=? AND id=?').bind(spaceId,topicId).first();
     if (!topic) throw new YoWriteError(404,'Topic not found');
-    await this.db.batch([
-      this.db.prepare('UPDATE yo_topics SET status=? WHERE space_id=? AND id=?').bind(status,spaceId,topicId),
-      this.db.prepare('INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) VALUES (?,?,?,?,?)').bind(spaceId,this.actor.uid,'topic:'+status,topicId,this.timestamp()),
+    const guard="t.space_id=? AND t.id=? AND (?='archived' OR t.status<>'archived' OR "+topicCapacity('t.space_id','t.parent_id')+")";
+    const result=await this.db.batch([
+      this.db.prepare('INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) SELECT t.space_id,?,?,t.id,? FROM yo_topics t WHERE '+guard).bind(this.actor.uid,'topic:'+status,this.timestamp(),spaceId,topicId,status),
+      this.db.prepare('UPDATE yo_topics AS t SET status=? WHERE '+guard).bind(status,spaceId,topicId,status),
     ]);
+    if(result[0]?.meta.changes!==1||result[1]?.meta.changes!==1)throw new YoWriteError(409,'Topic limit reached');
   }
 
   async editMessage(spaceId: number, messageId: number, input: {body?: string; status?: 'draft'|'published'|'hidden'|'archived'; pinned?: boolean}): Promise<void> {

@@ -1,4 +1,5 @@
 import type { Env } from './types/env';
+import { limitSQL, GovernanceError } from './yo-governance';
 
 export type ModerationActor={uid:number;admin:boolean};
 type Scope={id:number;title:string;kind:string;topic_id:number|null;topic_title:string|null};
@@ -15,11 +16,11 @@ const visibleTopics="WITH RECURSIVE vt(id,space_id,depth) AS (SELECT t.id,t.spac
 const topicVisible="(s.kind IN ('chat','channel') AND m.topic_id IS NULL OR s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=m.topic_id AND vt.space_id=s.id))";
 const publicMessage="m.status='published' AND s.status='published' AND s.visibility='public' AND "+topicVisible+" AND u.ban_scope=0 AND (u.gid=1 OR (u.gid=6 AND ma.state='active'))";
 const activeViewer="EXISTS(SELECT 1 FROM yo_member_accounts viewer JOIN bbs_user vu ON vu.uid=viewer.uid WHERE viewer.uid=? AND viewer.state='active' AND vu.gid=6 AND vu.ban_scope=0)";
-const moderatorScope="EXISTS(SELECT 1 FROM yo_space_roles r JOIN yo_member_accounts viewer ON viewer.uid=r.uid JOIN bbs_user vu ON vu.uid=r.uid WHERE r.space_id=m.space_id AND r.uid=? AND r.can_moderate=1 AND viewer.state='active' AND vu.gid=6 AND vu.ban_scope=0) AND m.author_uid<>? AND EXISTS(SELECT 1 FROM yo_member_accounts owner WHERE owner.uid=m.author_uid)";
+const moderatorScope="EXISTS(SELECT 1 FROM yo_member_accounts viewer JOIN bbs_user vu ON vu.uid=viewer.uid WHERE viewer.uid=? AND viewer.state='active' AND vu.gid=6 AND vu.ban_scope=0 AND (EXISTS(SELECT 1 FROM yo_space_roles r WHERE r.space_id=m.space_id AND r.uid=viewer.uid AND r.can_moderate=1) OR EXISTS(SELECT 1 FROM yo_global_moderators g WHERE g.uid=viewer.uid))) AND m.author_uid<>? AND EXISTS(SELECT 1 FROM yo_member_accounts owner WHERE owner.uid=m.author_uid)";
 const adminScope="EXISTS(SELECT 1 FROM bbs_user admin WHERE admin.uid=? AND admin.gid=1 AND admin.ban_scope=0 AND admin.username='YOAdmin' AND admin.email='yo-admin@local.invalid')";
 function scope(actor:ModerationActor){return actor.admin?{sql:adminScope,values:[actor.uid]}:{sql:moderatorScope,values:[actor.uid,actor.uid]};}
 export async function hasModeratorRole(env:Env,uid:number){
-  return !!await env.DB.prepare("SELECT r.space_id FROM yo_space_roles r JOIN yo_member_accounts a ON a.uid=r.uid JOIN bbs_user u ON u.uid=a.uid WHERE r.uid=? AND r.can_moderate=1 AND a.state='active' AND u.gid=6 AND u.ban_scope=0 LIMIT 1").bind(uid).first();
+  return !!await env.DB.prepare("SELECT a.uid FROM yo_member_accounts a JOIN bbs_user u ON u.uid=a.uid WHERE a.uid=? AND a.state='active' AND u.gid=6 AND u.ban_scope=0 AND (EXISTS(SELECT 1 FROM yo_space_roles r WHERE r.uid=a.uid AND r.can_moderate=1) OR EXISTS(SELECT 1 FROM yo_global_moderators g WHERE g.uid=a.uid)) LIMIT 1").bind(uid).first();
 }
 export async function postingOpen(env:Env){return (await env.DB.prepare('SELECT posting_open FROM yo_member_settings WHERE id=1').first<{posting_open:number}>())?.posting_open===1;}
 async function composeScope(env:Env,space:number,topic:number|null):Promise<Scope|null>{
@@ -101,8 +102,8 @@ export async function roleAction(env:Env,actor:ModerationActor,f:URLSearchParams
   if(!actor.admin)throw new ModerationError('Forbidden');
   const sid=id(f.get('space')),uid=id(f.get('uid')),action=f.get('action');
   if(action==='assignModerator'){
-    const r=await env.DB.prepare("INSERT INTO yo_space_roles(space_id,uid,can_moderate,can_publish) SELECT s.id,a.uid,1,0 FROM yo_spaces s JOIN yo_member_accounts a ON a.uid=? JOIN bbs_user u ON u.uid=a.uid WHERE s.id=? AND s.status<>'archived' AND a.state='active' AND u.gid=6 AND u.ban_scope=0 AND "+adminScope+" ON CONFLICT(space_id,uid) DO UPDATE SET can_moderate=1,can_publish=0").bind(uid,sid,actor.uid).run();
-    if(r.meta.changes!==1)throw new ModerationError('Invalid assignment');return;
+    const r=await env.DB.prepare("INSERT INTO yo_space_roles(space_id,uid,can_moderate,can_publish) SELECT s.id,a.uid,1,0 FROM yo_spaces s JOIN yo_member_accounts a ON a.uid=? JOIN bbs_user u ON u.uid=a.uid WHERE s.id=? AND s.status<>'archived' AND a.state='active' AND u.gid=6 AND u.ban_scope=0 AND "+adminScope+" AND (EXISTS(SELECT 1 FROM yo_space_roles existing WHERE existing.space_id=s.id AND existing.uid=a.uid AND existing.can_moderate=1) OR (SELECT COUNT(*) FROM yo_space_roles current WHERE current.space_id=s.id AND current.can_moderate=1)<"+limitSQL('community_moderator_limit')+") ON CONFLICT(space_id,uid) DO UPDATE SET can_moderate=1,can_publish=0").bind(uid,sid,actor.uid).run();
+    if(r.meta.changes!==1)throw new GovernanceError(409,'Assignment unavailable or limit reached');return;
   }
   if(action==='removeModerator'){
     const r=await env.DB.prepare('DELETE FROM yo_space_roles WHERE space_id=? AND uid=? AND EXISTS(SELECT 1 FROM yo_member_accounts WHERE uid=?) AND '+adminScope).bind(sid,uid,uid,actor.uid).run();

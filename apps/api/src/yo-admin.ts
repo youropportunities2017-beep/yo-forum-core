@@ -6,6 +6,7 @@ import { YoContent } from './yo-content';
 import { memberAdminPanel, memberAdminAction } from './yo-members';
 import { infoAdminPanel, infoAdminAction } from './yo-info';
 import { moderationPanel, moderateAction, rolePanel, roleAction } from './yo-moderation';
+import { governancePanel, saveLimits, globalModeratorPanel, globalModeratorAction, GovernanceError } from './yo-governance';
 import type { SpaceKind, SpaceStatus } from './yo-permissions';
 
 const ACCOUNT = 'YOAdmin';
@@ -123,7 +124,9 @@ function older(rows:{id:number}[],base:string,key:string):string {
 async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promise<Response> {
   const n=formNonce();
   const logout=form(n.field,'logout','<button class="secondary">Ելք</button>');
-  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Մոդերատորներ</a><a href="/">Հանրային նախադիտում</a></nav>';
+  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Համայնքային մոդերատորներ</a><a href="/yo-admin?panel=globalModerators">Համահարթակային մոդերատորներ</a><a href="/yo-admin?panel=limits">Սահմանաչափեր</a><a href="/">Հանրային նախադիտում</a></nav>';
+  if(url.searchParams.get('panel')==='limits')return page(heading+await governancePanel(env,n.field)+logout,status,n.header);
+  if(url.searchParams.get('panel')==='globalModerators')return page(heading+await globalModeratorPanel(env,n.field,url)+logout,status,n.header);
   if(url.searchParams.get('panel')==='moderation')return page(heading+await moderationPanel(env,{uid:admin.uid,admin:true},n.field,url)+logout,status,n.header);
   if(url.searchParams.get('panel')==='roles')return page(heading+await rolePanel(env,n.field)+logout,status,n.header);
   if(url.searchParams.get('panel')==='info')return page(heading+await infoAdminPanel(env,n.field)+logout,status,n.header);
@@ -173,6 +176,8 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
   const a={uid:Number(admin.uid),gid:Number(admin.gid),banned:false};
   const write=new YoWrite(env.DB,a), content=new YoContent(env.DB,a);
   const action=f.get('action'), status=f.get('status');
+  if(action==='saveLimits'){await saveLimits(env,a.uid,f);return '/yo-admin?panel=limits';}
+  if(action==='assignGlobalModerator'||action==='removeGlobalModerator'){await globalModeratorAction(env,a.uid,f);return '/yo-admin?panel=globalModerators';}
   if(action==='postingSwitch'||action==='reviewMessage'||action==='reviewReport'){await moderateAction(env,{uid:a.uid,admin:true},f);return '/yo-admin?panel=moderation';}
   if(action==='assignModerator'||action==='removeModerator'){await roleAction(env,{uid:a.uid,admin:true},f);return '/yo-admin?panel=roles';}
   if(action==='editInfo')return infoAdminAction(env,f);
@@ -241,6 +246,8 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
         return reply('',303,{Location:dest+'&saved=1'});
       }catch(e){
         const returnUrl=new URL('/yo-admin',url);
+        if(f.get('action')==='saveLimits')returnUrl.searchParams.set('panel','limits');
+        if(['assignGlobalModerator','removeGlobalModerator'].includes(f.get('action')??''))returnUrl.searchParams.set('panel','globalModerators');
         if(['postingSwitch','reviewMessage','reviewReport'].includes(f.get('action')??''))returnUrl.searchParams.set('panel','moderation');
         if(['assignModerator','removeModerator'].includes(f.get('action')??''))returnUrl.searchParams.set('panel','roles');
         if(f.get('action')==='editInfo')returnUrl.searchParams.set('panel','info');
@@ -248,8 +255,8 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
         const id=pos(f.get('space')),topic=pos(f.get('topic'));
         if(id)returnUrl.searchParams.set('space',String(id));
         if(topic)returnUrl.searchParams.set('topic',String(topic));
-        const status=e instanceof YoWriteError?e.status:503;
-        return dashboard(env,existing,returnUrl,status===400?'Ստուգեք լրացված տվյալները և նորից փորձեք։':status===404?'Տվյալները չեն գտնվել։':'Գործողությունը չհաջողվեց։ Փորձեք կրկին կամ ստուգեք բազան։',status);
+        const status=e instanceof YoWriteError||e instanceof GovernanceError?e.status:503;
+        return dashboard(env,existing,returnUrl,status===409?'Սահմանաչափը լրացել է կամ գործողությունն արդեն կատարվել է։':status===400?'Ստուգեք լրացված տվյալները և նորից փորձեք։':status===404?'Տվյալները չեն գտնվել։':'Գործողությունը չհաջողվեց։ Փորձեք կրկին կամ ստուգեք բազան։',status);
       }
     }
     const key=await budget(req,env,signing);

@@ -11,9 +11,9 @@
 --   pnpm --filter @freeidx/api db:apply && pnpm --filter @freeidx/api db:schema:dump
 -- 并把 migrations/ 与 schema.sql 一起提交。
 --
--- 对象统计：45 表 / 87 索引
+-- 对象统计：47 表 / 87 索引
 
--- ===== 表（45）=====
+-- ===== 表（47）=====
 CREATE TABLE bbs_ad_slot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position TEXT NOT NULL DEFAULT '',
@@ -464,6 +464,21 @@ CREATE TABLE bbs_vip_plan (
   sort INTEGER NOT NULL DEFAULT 0,
   create_date INTEGER NOT NULL DEFAULT 0,
   gid INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE yo_global_moderators (
+  uid INTEGER PRIMARY KEY REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  assigned_by INTEGER REFERENCES bbs_user(uid) ON DELETE SET NULL,
+  assigned_at INTEGER NOT NULL
+);
+
+CREATE TABLE yo_governance_settings (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  global_moderator_limit INTEGER NOT NULL DEFAULT 10 CHECK(global_moderator_limit BETWEEN 0 AND 1000),
+  community_moderator_limit INTEGER NOT NULL DEFAULT 5 CHECK(community_moderator_limit BETWEEN 0 AND 1000),
+  member_space_limit INTEGER NOT NULL DEFAULT 3 CHECK(member_space_limit BETWEEN 0 AND 1000),
+  root_topic_limit INTEGER NOT NULL DEFAULT 50 CHECK(root_topic_limit BETWEEN 0 AND 1000),
+  child_topic_limit INTEGER NOT NULL DEFAULT 20 CHECK(child_topic_limit BETWEEN 0 AND 1000)
 );
 
 CREATE TABLE yo_member_accounts (

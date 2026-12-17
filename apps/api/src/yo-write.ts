@@ -1,4 +1,5 @@
 import type { Env } from './types/env';
+import { topicCapacity } from './yo-governance';
 import { permits, type Actor, type Space, type SpaceKind } from './yo-permissions';
 
 // Internal service only. Actor must come from verified, fresh server-side auth.
@@ -46,8 +47,8 @@ export class YoWrite {
       if (!parent || parent.depth >= 3) throw new YoWriteError(400, 'Invalid parent or maximum depth');
       parentDepth = parent.depth;
     }
-    const row = await this.db.prepare('INSERT INTO yo_topics (space_id,parent_id,parent_depth,depth,title) VALUES (?,?,?,?,?) RETURNING id').bind(spaceId,parentId,parentDepth,(parentDepth ?? 0)+1,clean(title,120)).first<{id:number}>();
-    if (!row) throw new YoWriteError(503, 'Write failed');
+    const row = await this.db.prepare('WITH target(space_id,parent_id,parent_depth,depth,title) AS (VALUES (?,?,?,?,?)) INSERT INTO yo_topics (space_id,parent_id,parent_depth,depth,title) SELECT space_id,parent_id,parent_depth,depth,title FROM target WHERE '+topicCapacity('target.space_id','target.parent_id')+' RETURNING id').bind(spaceId,parentId,parentDepth,(parentDepth ?? 0)+1,clean(title,120)).first<{id:number}>();
+    if (!row) throw new YoWriteError(409, 'Topic limit reached');
     return row.id;
   }
   async createMessage(spaceId: number, body: string, topicId: number | null = null): Promise<number> {
