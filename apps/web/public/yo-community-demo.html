@@ -19,6 +19,116 @@
 .author-identity{display:block;margin:6px 0;color:var(--muted);font-size:14px;font-weight:650}.author-identity select{display:block;width:100%;margin-top:5px;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:9px}.community-author-label{display:inline-block;margin-inline-start:6px;color:var(--accent);background:var(--tint);font-size:11px;padding:2px 6px;border-radius:8px;vertical-align:middle}
 .admin-profile{padding:16px;max-width:760px;margin:auto}.admin-profile h2{margin:0;font-size:22px}.admin-profile h3{font-size:16px;margin:16px 0 8px}.admin-profile .stats-grid{padding:0}.admin-profile .stat-tile{text-decoration:none;color:var(--ink)}.admin-profile .stat-tile:hover,.admin-profile-link:hover{border-color:var(--accent)}.admin-profile-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.admin-profile-link{background:var(--panel);border:1px solid var(--line);padding:11px;border-radius:10px;text-decoration:none;color:var(--accent);font-weight:600;overflow-wrap:anywhere}.admin-profile-controls{display:grid;gap:8px}.admin-profile-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.admin-profile-status{color:var(--muted);font-size:14px}.admin-profile-header{display:flex;align-items:center;gap:12px;padding:10px 0}.admin-profile-badge{display:inline-block;background:var(--tint);color:var(--accent);padding:4px 10px;border-radius:8px;font-size:13px;font-weight:650}
 .topic-directory{margin:12px 0;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:12px}.topic-directory h2{margin:0 0 8px;font-size:18px}.topic-directory-search{display:block;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font:inherit;color:var(--ink);margin-bottom:10px}.topic-card{display:flex;gap:12px;text-align:left;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;padding:12px 4px}.topic-card:last-child{border-bottom:0}.topic-card:hover{background:var(--tint)}.topic-symbol{background:var(--tint);color:var(--accent);border:1px solid var(--line);font-weight:700;flex:0 0 42px;width:42px;height:42px;display:grid;place-items:center;border-radius:14px}.topic-info{flex:1;min-width:0;display:grid;gap:3px}.topic-info strong{font-size:16px;overflow-wrap:anywhere}.topic-preview{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.topic-meta{color:var(--muted);font-size:12px}.topic-overview-link{display:block;margin:8px 0}.topic-request-row{border-top:1px solid var(--line);padding:10px 0}.topic-request-row .interaction-row{margin:5px 0}.topic-manage{padding:8px 0}.topic-closed-note{border:1px solid var(--line);border-radius:10px;padding:9px;background:var(--tint);color:var(--muted)}.topic-back{display:inline-flex}
+/* YO's own compact mobile-first visual system. */
+:root{--bg:#f1f5f8;--panel:#ffffff;--ink:#173047;--muted:#62768a;--line:#dae4ec;--accent:#195b9c;--bubble:#ffffff;--header:#123e70;--header-ink:#fff;--header-muted:#dbe8f5;--tint:#edf3fa;--active:#e7f1fa;--primary:#17654f;--primary-ink:#fff;--soft-green:#edf7f1;--green-text:#216c4b;--shadow:0 4px 18px #1439500c}
+@media(prefers-color-scheme:dark){:root{--bg:#101c2a;--panel:#1b2c3e;--ink:#ecf4fc;--muted:#b1c4d6;--line:#34495f;--accent:#96ccff;--bubble:#203348;--header:#183b61;--header-ink:#fff;--header-muted:#e2effc;--tint:#243b52;--active:#29415c;--primary:#9dd9bd;--primary-ink:#123c2c;--soft-green:#213b34;--green-text:#a0dfbf;--shadow:none}}
+html{min-height:100%;scroll-behavior:auto}
+body{display:flex;flex-direction:column;min-height:100dvh;font-size:15px;line-height:1.5}
+a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{padding:10px 16px;background:var(--header);border:0}
+.yo-brand{max-width:1160px;gap:10px}
+.yo-brand-logo{width:48px;height:48px;flex-basis:48px;border-radius:12px;object-fit:contain}
+.yo-brand-copy h1{font-size:20px;letter-spacing:-.4px}.yo-brand-copy p{font-size:11px;line-height:1.35;margin-top:2px}
+.refresh{min-width:44px;font-size:21px;line-height:1;border-radius:12px;padding:6px}
+.admin-marker{font-size:11px;text-decoration:none;display:inline-block;border:1px solid #ffffff55;background:#ffffff12;border-radius:6px;padding:2px 7px;margin-top:4px}
+.shell{width:100%;max-width:1160px;min-height:0;flex:1}
+.sidebar,.conversation{padding:14px;min-width:0}
+.sidebar{background:var(--bg)}
+.directory-header{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:2px 0 12px}
+.directory-header h2{font-size:21px;line-height:1.2;letter-spacing:-.2px;overflow-wrap:anywhere}
+.directory-header .muted{font-size:12px;margin-top:4px}
+.create-community{width:auto;margin:0;white-space:nowrap;padding:9px 12px;font-size:13px}
+.directory-search{display:flex;flex-direction:column;gap:7px;margin-bottom:16px}.search,.category-filter{margin:0;min-height:46px;border-radius:11px;padding:10px 12px}
+.directory-title{font-size:12px;letter-spacing:.2px;font-weight:750;color:var(--muted);margin:18px 2px 8px}
+.section{border-radius:14px;margin-bottom:8px;box-shadow:var(--shadow)}
+.section-toggle{padding:12px 10px;min-height:58px;gap:10px}
+.section-toggle:hover,.space:hover,.topic-card:hover{background:var(--tint)}
+.section-toggle .dot{width:40px;height:40px;border-radius:12px;background:var(--tint);font-size:20px}
+.group-label{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700;font-size:14px}
+.group-label small{font-size:11px;color:var(--muted);font-weight:500;display:block;margin-top:2px}
+.group-count{font-size:12px;font-weight:700;line-height:1;background:var(--tint);color:var(--muted);border-radius:7px;padding:5px 7px;min-width:24px;text-align:center}
+.section-toggle[aria-expanded=true]{background:var(--tint);color:var(--ink)}
+.section-toggle[aria-expanded=true] .group-count{color:var(--accent);background:var(--panel)}
+.chevron{margin-left:0;color:var(--muted);font-size:18px}
+.space{padding:12px 10px;min-height:62px;border-top:1px solid var(--line);gap:9px}
+.space[aria-current=true]{background:var(--active);box-shadow:inset 3px 0 0 var(--accent)}
+.space .space-name{font-weight:650;font-size:14px}.space-name small{line-height:1.4;margin-top:4px;font-size:11.5px}
+.community-avatar{background:var(--tint);border-radius:13px;border:1px solid var(--line);flex-basis:38px;width:38px;height:38px}
+.category-item{padding:10px 12px}.category-item summary{line-height:1.5;font-size:14px}
+.notice{border:1px solid var(--line);padding:11px 12px;border-radius:10px;margin:8px 0;font-size:13px;overflow-wrap:anywhere}
+.bottom{z-index:5;width:100%;max-width:none;box-shadow:0 -2px 14px #123e700a;min-height:64px;padding:5px 6px max(5px,env(safe-area-inset-bottom));gap:3px}
+.bottom button{border-radius:10px;font-size:11px;font-weight:650;line-height:1.25;min-width:0;overflow-wrap:anywhere;min-height:52px;padding:5px 2px;gap:1px}
+.bottom button[aria-current=page]{color:var(--accent);background:var(--active)}.bottom span{font-size:19px;line-height:1.2}
+.conversation{background:var(--bg);padding-top:12px}
+.chathead{padding:12px;gap:10px;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-width:0}
+.chathead .space-info h2{font-size:18px;line-height:1.3}
+.chathead .space-info .muted{font-size:12px}.chathead .space-info p+p{margin-top:2px}
+.chathead .community-desc{margin-top:5px!important;line-height:1.4}.chathead .community-avatar{width:40px;height:40px;flex-basis:40px}
+.back{min-width:38px;min-height:44px;font-size:22px;color:var(--accent);padding:4px 7px}
+.share{font-size:17px;border-radius:10px;min-width:40px}
+.member-live-panel,.live-admin-panel{padding:10px 12px;margin:10px 0;border-radius:12px;box-shadow:var(--shadow)}
+.member-live-panel .action-link{margin-top:0}
+.member-live-panel .interaction-row{justify-content:space-between}
+.member-identity{min-width:0;flex:1;overflow-wrap:anywhere}.member-identity strong{display:block}.member-identity small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.control-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;font-weight:700;font-size:14px;min-height:38px;list-style:none;color:var(--accent)}
+.control-summary::-webkit-details-marker{display:none}.control-summary:after{content:'＋';font-size:16px;color:var(--muted)}details[open]>.control-summary:after{content:'−'}
+.management-content{padding-top:6px;border-top:1px solid var(--line);margin-top:6px}
+.admin-settings,.admin-message-actions{background:var(--panel);border-radius:11px}
+.admin-settings summary,.admin-message-actions summary{min-height:30px;line-height:1.5}
+.admin-toolbar .action-link{font-weight:650;min-height:44px}
+.community-primary,.live-admin-form button,.admin-settings button{background:var(--primary);color:var(--primary-ink);border-color:transparent;border-radius:9px}
+.community-button,.admin-settings button.community-button,.admin-attachments button.admin-secondary,.live-admin-form button.admin-secondary{background:var(--panel);color:var(--accent);border:1px solid var(--line)}
+.community-primary:hover,.live-admin-form button:hover{filter:brightness(.95)}
+.community-button:hover,.action-link:hover{background:var(--tint)}
+.action-link{border-radius:10px;line-height:1.25;font-size:13px}
+.topic-directory{padding:12px;margin:12px 0;box-shadow:var(--shadow)}
+.topic-directory h2{font-size:17px;margin-bottom:10px}.topic-card{padding:12px 3px;gap:10px;min-height:69px}
+.topic-symbol{width:42px;height:42px;flex-basis:42px;border-radius:12px;background:var(--tint);color:var(--accent);font-size:18px}
+.topic-card.general-topic .topic-symbol{background:var(--soft-green);color:var(--green-text)}
+.topic-info strong{font-size:15px;line-height:1.3}.topic-meta{font-size:11.5px}
+.topic-preview{font-size:12.5px}.topic-overview-link{margin:8px 0;font-size:13px}
+.feed-toolbar{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:10px 0;flex-wrap:wrap}
+.feed-tools{flex:1 1 210px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 10px}
+.feed-tools .control-summary{min-height:42px}
+.feed-tools .message-search{margin:0 0 8px;padding:0;border:0;box-shadow:none}
+.feed-tools .message-search input,.feed-tools .message-search select{font-size:13px}.feed-toolbar>.community-button{font-size:13px}
+.messages{padding:8px 0;gap:10px;min-width:0}
+.bubble{border-radius:14px 14px 14px 5px;max-width:min(94%,620px);padding:11px 13px;box-shadow:var(--shadow);font-size:15px}
+.bubble.own-message{border-radius:14px 14px 5px 14px;background:var(--active)}
+.bubble.admin-message{border-left:3px solid var(--primary)}
+.bubble>strong{font-size:13px}.bubble .message-body{margin:5px 0 4px;line-height:1.55;font-size:15px}
+.bubble .muted{font-size:11px}.date{margin:4px auto;padding:3px 12px;border-radius:20px;background:var(--tint);font-size:11px}
+.message-actions{margin-top:5px}.message-actions summary{font-size:12px;min-height:36px;line-height:36px;color:var(--muted)}
+.message-actions .admin-message-actions{margin:6px 0;background:var(--bg)}
+.reaction-row button{min-height:44px;min-width:44px;border-radius:20px;padding:4px 8px}
+.reaction-row .reaction-remove{min-height:44px}
+.member-composer-host,.admin-compose{padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;margin:10px 0;box-shadow:var(--shadow)}
+.admin-compose{display:block}.member-composer-host:empty{display:none}
+.composer-heading{font-size:14px;margin:0 0 7px;font-weight:700}
+.community-composer textarea,.admin-compose textarea{min-height:72px;border-radius:11px;padding:10px;background:var(--bg);line-height:1.5;font-size:16px;resize:vertical}
+.community-composer .interaction-row,.admin-attachments{gap:7px;justify-content:space-between}
+.composer-send{margin-left:auto;min-width:104px}.attachment-options{margin:0!important;border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:0 8px}
+.attachment-options summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--muted);font-size:12px;font-weight:650}
+.attachment-options[open]{width:100%;padding:0 8px 8px}.attachment-options .muted{padding:5px 0 0}
+.reply-selection:empty{display:none}
+.author-identity{font-size:12px}.author-identity select{font-size:14px;padding:8px}
+.admin-profile{padding:4px 0 12px;max-width:760px}
+.admin-profile-header{background:var(--panel);border:1px solid var(--line);padding:15px;border-radius:14px;box-shadow:var(--shadow)}
+.admin-profile-header h2{font-size:20px}.admin-profile-badge{background:var(--soft-green);color:var(--green-text);margin-top:5px}
+.admin-profile .stat-tile{background:var(--panel);box-shadow:var(--shadow)}.admin-profile h3{margin:18px 0 8px;font-size:15px}
+.admin-profile-group{background:var(--panel);padding:11px;border:1px solid var(--line);border-radius:13px;margin:8px 0;box-shadow:var(--shadow)}
+.admin-profile-group h3{margin:0 0 8px;font-size:14px}.admin-profile-group .admin-profile-link{background:var(--bg);font-size:13px}
+.admin-profile-controls{padding:9px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.admin-profile-controls .interaction-row{justify-content:space-between;padding:7px 0}
+.admin-profile-controls .interaction-row+.interaction-row{border-top:1px solid var(--line)}
+.admin-profile-controls .interaction-row span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.welcome-panel{max-width:620px;margin:20px auto;background:var(--panel);border:1px solid var(--line);padding:24px;border-radius:18px;box-shadow:var(--shadow)}
+.welcome-panel h2{font-size:24px;margin-bottom:5px}.welcome-panel .muted{font-size:14px}
+.welcome-panel .stats-grid{padding:16px 0 0}.welcome-panel .stat-tile{background:var(--bg)}
+.welcome-panel .community-button{margin-top:12px}
+.create-community-dialog{max-height:88dvh;border-radius:18px;box-shadow:0 12px 44px #0002}
+@media(min-width:800px){.shell{grid-template-columns:minmax(310px,350px) minmax(0,1fr);background:var(--bg);border-left:1px solid var(--line);border-right:1px solid var(--line)}.sidebar{padding:18px 14px;background:var(--panel)}.sidebar .section{box-shadow:none}.conversation{padding:18px 22px 24px}.bottom{justify-content:center;padding-inline: max(10px,calc((100% - 1160px)/2));gap:7px}.bottom button{max-width:290px;font-size:12px}.directory-search{gap:8px}.back.topic-back{display:inline-flex}.welcome-panel{margin-top:34px}}
+@media(max-width:390px){.sidebar,.conversation{padding:10px}.yo-brand-logo{width:46px;height:46px;flex-basis:46px}.yo-brand-copy h1{font-size:19px}.chathead{gap:7px;padding:9px}.chathead .community-avatar{width:34px;height:34px;flex-basis:34px}.directory-header h2{font-size:19px}.create-community{font-size:12px;padding:8px}.group-label{font-size:13.5px}.bubble{max-width:96%}.admin-profile{padding:2px}.bottom button{font-size:10.5px}}
 </style></head><body>
 <header><div class="yo-brand"><img class="yo-brand-logo" src="data:image/webp;base64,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5SAminv9bP6H30KkYAoossJOythN448BGrM2vzYIEpSCXZxygKAIx+owHc2loYdO2lh/AnZrzfc5OJ6pF09zFN6+mq6VXbwkemIl1IIKnNk42tZjJE+TkTQ+dR+zNPqEctvokLSB2/gapcdaQHcLwahw7k/Bims2NkkOv24xFmNFOA+7OHVf+Nw4ZquK0TG7pkeIiou/yBpxtba21ulA+eAlQK2f/H1LS4HphkcK75aTOTEmy/fs6H0WdsL1vvMUA6ELDkUaACwFgLAWAv/FB2mIyaRp1C7wpO4WwQio4hIdmVTP7LAD+VFnFleiGT01iaUt/6XDL5BU5snG1trcr7nsyJOHjhFzRCUtAjt7dITuHGgEVNQuZh4RJ0dhJIlY36EX/5Kgqc2Tja21trbXkpoVnUG8b22RsETUEhjpJuk6rWKtgFF8ZPO8gbdkSzvTApnvTm/Nk42ttba21trbW2t17KXwDtL+0Xxm2f4z0O8OA7h5Z8nhV4OyHlIsLJaYGdKACwFgLAWAsBYCwFgMMLr34v/IKnNk42ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttba21trbW2ttbXgAD+/zlwAAAAAAAAAAAAAAAAAAAAdh0ALBU8xABIuDPpjt5AGXaH4a0YwbVVFIoCW5Z2di2pQ6xZWS+tiq8wSpoGhapX/Y+MNcKcNB8GFUsI0aq7ftsAqYuwoAuylwyVCFiM9YoFlrENe1JXVnB9Y7gZEYI7SBOrnpkZQtLUNcZ2OTUfSRgXaB3ZRodL2wBE3Pbxb1EAFt2jYJkKl7PWKLYh56d0inVl6kKfjmJ40H1FOS7mrzzdd4bLNWbFXYue4kInkBiT6SHxX2Mez5Kg8MOMnBvsr1gR+mEooFCqY9X4QqkT8nE59auFvyg29SGUnArS3S20OfGzrQqlQ63BSxN+YCQnuO/gInWGt6nA9cyKdRDRHotm5i0nVokDysFZXg3QS4jrBKrTk7kImfyu3qp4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" alt="Your Opportunities լոգո" width="76" height="76"><div class="yo-brand-copy"><h1>YO Community</h1><p class="muted">Սովորիր, գործիր, ստեղծիր ապագան</p><span id="mode" hidden></span></div><button id="refresh" class="refresh" aria-label="Թարմացնել էջը" title="Թարմացնել էջը">↻</button></div></header>
 <main class="shell"><aside class="sidebar" id="sidebar" aria-label="Համայնքի մենյու"></aside><section class="conversation" id="conversation" aria-label="Հաղորդակցման տարածք" hidden></section></main>
@@ -34,7 +144,7 @@ const groups=[
 {title:'Համայնքի մասին',icon:'ℹ️',spaces:[]}
 ];
 const sidebar=document.getElementById('sidebar'),conversation=document.getElementById('conversation');
-let feedTimer=null,publicCategories=[],postingEnabled=false,expanded=-1,selected=null,topic=null,requestVersion=0,menuError=false,menuLoading=false,query="",categoryFilter="";const collapsed=new Set();let guideItems=[],guideError=false,guideLoading=true;
+let directoryMode='home',feedTimer=null,publicCategories=[],postingEnabled=false,expanded=-1,selected=null,topic=null,requestVersion=0,menuError=false,menuLoading=false,query="",categoryFilter="";const collapsed=new Set();let guideItems=[],guideError=false,guideLoading=true;
 const statLabels={members:'Հաստատված անդամներ',globalModerators:'Համահարթակային մոդերատորներ',owners:'Համայնքների սեփականատերեր',communityModerators:'Համայնքային մոդերատորներ',chats:'Ընդհանուր չատեր',communities:'Թեմատիկ համայնքներ',channels:'Տեղեկատվական ալիքներ',topics:'Թեմաներ',messages:'Հրապարակված հաղորդագրություններ'};
 let stats=null,statsLoading=false,statsError=false,statsAt=0;
 async function loadStats(){if(statsLoading)return;statsLoading=true;statsError=false;renderMenu();try{const r=await fetch('/api/yo/stats',{credentials:'omit',cache:'default'});if(!r.ok)throw Error('Unavailable');const d=await r.json();if(!d.counts||!Object.keys(statLabels).every(k=>Number.isSafeInteger(d.counts[k])&&d.counts[k]>=0))throw Error('Invalid result');if(!Number.isSafeInteger(d.counts.subtopics)||d.counts.subtopics<0)throw Error('Invalid result');stats={...d.counts,topics:d.counts.topics+d.counts.subtopics};statsAt=Date.now()}catch{statsError=true}finally{statsLoading=false;renderMenu()}}
@@ -54,15 +164,15 @@ function topicDirectory(s){
     for(const t of s.topics){
       const path=[];let parent=byId.get(t.parent_id);while(parent&&path.length<3){path.unshift(parent.title);parent=byId.get(parent.parent_id)}
       const parentLabel=path.join(' / ');if(q&&!(''+t.title+' '+parentLabel).toLocaleLowerCase('hy').includes(q))continue;
-      const card=node('button','topic-card');card.type='button';const icon=node('span','topic-symbol',t.is_general?'#':t.topic_pinned?'📌':t.topic_closed?'🔒':'#');icon.setAttribute('aria-hidden','true');
+      const card=node('button','topic-card'+(t.is_general?' general-topic':''));card.type='button';const icon=node('span','topic-symbol',t.is_general?'#':t.topic_pinned?'📌':t.topic_closed?'🔒':'#');icon.setAttribute('aria-hidden','true');
       const text=node('span','topic-info');text.append(node('strong','',t.title),node('span','topic-preview',typeof t.last_message==='string'?t.last_message:'Դեռ հաղորդագրություններ չկան'));
-      const info=[Number.isSafeInteger(t.message_count)?t.message_count.toLocaleString('hy-AM')+' հաղորդագրություն':'',t.topic_closed?'Փակ քննարկում':'',parentLabel].filter(Boolean).join(' · ');if(info)text.append(node('span','topic-meta',info));
+      const info=[Number.isSafeInteger(t.message_count)?t.message_count.toLocaleString('hy-AM')+' հաղորդագրություն':'',t.topic_closed?'Փակ քննարկում':'',Number.isSafeInteger(t.last_message_at)&&t.last_message_at>0?new Date(t.last_message_at*1000).toLocaleDateString('hy-AM',{month:'short',day:'numeric',timeZone:'Asia/Yerevan'}):'',parentLabel].filter(Boolean).join(' · ');if(info)text.append(node('span','topic-meta',info));
       card.append(icon,text,node('span','topic-meta','›'));card.onclick=()=>{topic=t;writeURL(s,t);renderConversation();conversation.scrollIntoView({block:'start'})};list.append(card)
     }
     if(!list.children.length)list.append(node('p','notice',q?'Թեմա չի գտնվել։':'Առայժմ թեմաներ չկան։'))
   }search.oninput=draw;draw();return section
 }
-function showTopics(){if(!selected)return;writeURL(selected,null);openSpace(selected,null,false)}
+function showTopics(){if(!selected)return;if(history.state?.yoFromSpace===selected.id&&history.state?.yoFromTopic===null){history.back();return}writeURL(selected,null,true);openSpace(selected,null,false)}
 const mobile=()=>window.matchMedia('(max-width:799px)').matches;
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 function communityAvatar(){const avatar=node('span','community-avatar');avatar.setAttribute('aria-hidden','true');return avatar}
@@ -91,8 +201,8 @@ function openAdminProfile(push=true){
   if(push){const u=new URL('/?view=admin',location.origin);if(u.href!==location.href){const depth=Number.isSafeInteger(history.state?.yoDepth)?history.state.yoDepth:0;history.pushState({yoDepth:depth+1},'',u)}}
   adminProfileOpen=true;selected=null;topic=null;nav('member');renderConversation();syncLayout();
 }
-const adminPanels=[['Տարածքներ և համայնքներ',''],['Անդամների կառավարում','members'],['Կատեգորիաներ','categories'],['Հարթակի տեղեկություններ','info'],['Մոդերացիա և բողոքներ','moderation'],['Համայնքային մոդերատորներ','roles'],['Համահարթակային մոդերատորներ','globalModerators'],['Սահմանաչափեր','limits'],['Համայնք ստեղծելու հայտեր','spaceRequests'],['Վիճակագրություն','stats']];
-const adminCounters=[['pendingMembers','Սպասող գրանցումներ','members'],['activeMembers','Հաստատված անդամներ','members'],['pendingPosts','Սպասող հրապարակումներ','moderation'],['openReports','Բաց բողոքներ','moderation'],['pendingSpaceRequests','Սպասող համայնքի հայտեր','spaceRequests'],['pendingTopicRequests','Սպասող թեմաների հայտեր',''],['publicSpaces','Հանրային համայնքներ',''],['privateSpaces','Փակ համայնքներ',''],['draftSpaces','Սևագիր համայնքներ','']];
+const adminPanels=[['Տարածքներ և համայնքներ',''],['Անդամների կառավարում','members'],['Կատեգորիաներ','categories'],['Հարթակի տեղեկություններ','info'],['Մոդերացիա և բողոքներ','moderation'],['Համայնքային մոդերատորներ','roles'],['Համահարթակային մոդերատորներ','globalModerators'],['Սահմանաչափեր','limits'],['Համայնք ստեղծելու հայտեր','spaceRequests'],['Թեմաների հայտեր','topicRequests'],['Վիճակագրություն','stats']];
+const adminCounters=[['pendingMembers','Սպասող գրանցումներ','members'],['activeMembers','Հաստատված անդամներ','members'],['pendingPosts','Սպասող հրապարակումներ','moderation'],['openReports','Բաց բողոքներ','moderation'],['pendingSpaceRequests','Սպասող համայնքի հայտեր','spaceRequests'],['pendingTopicRequests','Սպասող թեմաների հայտեր','topicRequests'],['publicSpaces','Հանրային համայնքներ',''],['privateSpaces','Փակ համայնքներ',''],['draftSpaces','Սևագիր համայնքներ','']];
 function panelLink(label,panel,cls='admin-profile-link'){const a=node('a',cls,label);a.href='/yo-admin'+(panel?'?panel='+panel:'');return a}
 function renderAdminProfile(version){
   const root=node('section','admin-profile');const head=node('div','admin-profile-header'),back=node('button','back','←');back.setAttribute('aria-label','Վերադառնալ');back.onclick=goBack;
@@ -104,11 +214,13 @@ function renderAdminProfile(version){
     const actions=node('div','admin-profile-actions');actions.append(login,member);if(adminAuthState==='error')actions.append(smallButton('Կրկին փորձել',loadLiveAdmin));root.append(actions);return;
   }
   title.append(node('span','admin-profile-badge','✓ Ադմինիստրատոր · '+liveAdmin.username));
-  root.append(node('p','muted','Դուք գործում եք որպես ադմին։ Համայնքներում հասանելի են ձեր ադմինիստրատիվ գործիքները։'));
+  
   const actions=node('div','admin-profile-actions');actions.append(smallButton('Ստեղծել համայնք',createCommunityDialog,true),smallButton('Բացել համայնքները',()=>home()),smallButton('Թարմացնել',()=>renderConversation()));root.append(actions);
   const dashboard=node('div');dashboard.append(node('p','notice','Կառավարման տվյալները բեռնվում են…'));root.append(dashboard);
-  const links=node('div','admin-profile-links');for(const [label,panel] of adminPanels)links.append(panelLink(label,panel));
-  root.append(node('h3','','Կառավարման բաժիններ'),links);
+  root.append(node('h3','','Կառավարման բաժիններ'));
+  for(const [heading,keys] of [['Համայնքներ և բովանդակություն',['','categories','info','spaceRequests','topicRequests']],['Անդամներ և մոդերացիա',['members','moderation','roles','globalModerators']],['Հարթակի կառավարում',['limits','stats']]]){
+    const group=node('section','admin-profile-group'),links=node('div','admin-profile-links');group.append(node('h3','',heading));for(const [label,panel] of adminPanels.filter(a=>keys.includes(a[1])))links.append(panelLink(label,panel));group.append(links);root.append(group)
+  }
   const account=node('div','admin-profile-actions');account.append(panelLink('Ամբողջական ադմին պանել',''));
   const member=node('a','admin-profile-link','Անդամի առանձին էջ');member.href='/yo-member';account.append(member);
   const logout=smallButton('Ելք ադմինի հաշվից',()=>profileAction('logout',{},logout,status));account.append(logout);
@@ -175,6 +287,7 @@ function adminControl(action,label,fields=[],extras={},confirmation='',buttonSty
       const data=await res.json();
       if(data.ok!==true||data.space!==s.id)throw Error('Invalid reply');
       status.textContent='Պահպանված է։';
+      if(version===requestVersion&&action==='publish'){const body=form.querySelector('textarea[name=body]'),reply=form.querySelector('input[name=reply]');if(body)body.value='';if(reply)reply.value='';form.querySelector('.reply-selection')?.replaceChildren();form.dispatchEvent(new Event('yo:published',{bubbles:true}));return}
       if(version===requestVersion){const dest=new URL('/',location.origin);if(!data.root){dest.searchParams.set('space',String(s.id));if(Number.isSafeInteger(data.topic)&&data.topic>0)dest.searchParams.set('topic',String(data.topic));}location.assign(dest.href);}
     }catch{status.textContent='Կապի սխալ։ Մինչ նորից ուղարկելը թարմացրու էջը և ստուգիր արդյունքը։'}
     finally{liveAdminBusy=false;button.disabled=false}
@@ -183,8 +296,8 @@ function adminControl(action,label,fields=[],extras={},confirmation='',buttonSty
 }
 function liveAdminPanel(){
   if(!liveAdmin)return;
-  const pane=node('section','live-admin-panel');
-  const row=node('div','admin-toolbar');row.append(node('strong','','Կառավարում · Ադմին'));
+  const outer=node('details','live-admin-panel'),pane=node('div','management-content');outer.append(node('summary','control-summary',topic?'Թեմայի և համայնքի կառավարում · Ադմին':'Կառավարում · Ադմին'),pane);
+  const row=node('div','admin-toolbar');
   const full=node('a','action-link','Ամբողջական կառավարում');full.href='/yo-admin?space='+selected.id+(topic?'&topic='+topic.id:'');row.append(full);pane.append(row);
   const settings=node('details','admin-settings');settings.append(node('summary','','Համայնքի կարգավորումներ'));
   settings.append(adminControl('editCommunity','Պահպանել անվանումը և նկարագրությունը',[adminField('Անվանում','title',selected.title,120),adminField('Նկարագրություն','description',selected.description,2000,true)]));
@@ -201,7 +314,7 @@ function liveAdminPanel(){
   const roles=node('a','action-link','Համայնքային մոդերատորներ');roles.href='/yo-admin?panel=roles';
   settings.append(moderation,roles);pane.append(settings);
   if(selected.type==='topic_chat'){
-    const manage=node('details','admin-settings');manage.append(node('summary','',topic?'Թեմայի կառավարում':'Թեմաների կառավարում'));
+    const manage=node('details','admin-settings');manage.append(node('summary','',topic?'Թեմայի կառավարում':'Թեմաների կառավարում'));if(!topic&&new URL(location.href).searchParams.get('manage')==='topics'){outer.open=true;manage.open=true}
     if(!topic){
       manage.append(adminControl('createTopic','Ստեղծել թեմա',[adminField('Անվանում','title','',120)]));
       const box=node('div','topic-manage');manage.append(box);
@@ -215,17 +328,18 @@ function liveAdminPanel(){
     }else{
       manage.append(adminControl('renameTopic','Պահպանել անվանումը',[adminField('Անվանում','title',topic.title,120)]),adminControl('pinTopic',topic.topic_pinned?'Ապամրացնել թեման':'Ամրացնել թեման',[],{value:topic.topic_pinned?0:1}),adminControl('closeTopic',topic.topic_closed?'Վերաբացել քննարկումը':'Փակել քննարկումը',[],{value:topic.topic_closed?0:1}));
       if(!topic.is_general)manage.append(adminControl('hideTopic','Թաքցնել թեման',[],{},'Թաքցնե՞լ թեման։','admin-secondary'),adminControl('archiveTopic','Արխիվացնել թեման',[],{},'Արխիվացնե՞լ թեման։','admin-secondary'));
-    }pane.append(manage);
+    }pane.prepend(manage);
   }
+  let composer=null;
   if(selected.type!=='topic_chat'||(topic&&!topic.topic_closed)){
-    const compose=node('div','admin-compose');compose.append(node('strong','','Գրել հաղորդագրություն'));
+    const compose=node('div','admin-compose');composer=compose;compose.append(node('h3','composer-heading',selected.type==='channel'?'Նոր հրապարակում':'Գրել հաղորդագրություն'));
     const body=adminField('Հաղորդագրություն','body','',10000,true);
-    const attachment=node('div','admin-attachments');
-    for(const label of ['📎 Կցել ֆայլ','🖼️ Կցել նկար']){const b=node('button','admin-secondary',label);b.type='button';b.disabled=true;attachment.append(b)}
-    attachment.append(node('span','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'));
-    const reply=node('input');reply.type='hidden';reply.name='reply';const context=node('div','reply-selection');compose.append(adminControl('publish','Հրապարակել',[authorIdentityField('Ադմին (YOAdmin)',selected.title),context,reply,body,attachment]));pane.append(compose);
+    const attachment=node('details','attachment-options');attachment.append(node('summary','','📎 Կցորդներ (առայժմ անհասանելի)'));const attachmentButtons=node('div','admin-attachments');
+    for(const label of ['📎 Կցել ֆայլ','🖼️ Կցել նկար']){const b=node('button','admin-secondary',label);b.type='button';b.disabled=true;attachmentButtons.append(b)}
+    attachment.append(attachmentButtons);attachment.append(node('span','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'));
+    const reply=node('input');reply.type='hidden';reply.name='reply';const context=node('div','reply-selection');compose.append(adminControl('publish','Հրապարակել',[authorIdentityField('Ադմին (YOAdmin)',selected.title),context,reply,body,attachment]));
   }
-  conversation.append(pane);
+  conversation.append(outer);return composer;
 }
 function liveMessageControls(m,ownCommunity=false){
   const actions=node('details','admin-message-actions');actions.append(node('summary','','Մոդերացիա'));
@@ -330,10 +444,13 @@ async function memberSession(version,host,composeHost,onState,onRefresh){
   function draw(){
     if(!state)return;
     host.replaceChildren();
-    const row=node('div','interaction-row');row.append(node('strong','',state.handle+(state.owner?' · Սեփականատեր':state.globalModerator?' · Համահարթակային մոդերատոր':state.canModerate?' · Մոդերատոր':'')));
+    const row=node('div','interaction-row'),identity=node('div','member-identity');
+    identity.append(node('strong','',state.handle),node('small','',state.owner?'Սեփականատեր':state.globalModerator?'Համահարթակային մոդերատոր':state.canModerate?'Մոդերատոր':state.joined?'Բաժանորդագրված անդամ':'Գրանցված անդամ'));row.append(identity);
     const sub=smallButton(state.joined?'Դուրս գալ':'＋ Միանալ',()=>{if(state.joined&&!confirm('Դուրս գա՞լ համայնքից։'))return;mutate('subscription',{operation:state.joined?'leave':'join'},sub)},!state.joined);
     row.append(sub);host.append(row);
-    if(state.canModerate){const link=node('a','action-link','Բողոքներ և մոդերացիա');link.href='/yo-member?view=moderation&space='+s.id;host.append(link)}
+    const management=node('details','member-management'),manageBody=node('div','management-content');
+    if(state.canModerate||state.owner||state.globalModerator){management.append(node('summary','control-summary',t?'Թեմայի և համայնքի կառավարում':'Համայնքի կառավարում'),manageBody);host.append(management)}
+    if(state.canModerate){const link=node('a','action-link','Բողոքներ և մոդերացիա');link.href='/yo-member?view=moderation&space='+s.id;manageBody.append(link)}
     if(state.owner){
       const settings=node('details','admin-settings');settings.append(node('summary','','Համայնքի կարգավորումներ'));
       const cat=categoryField(state.categories,s.category_id),save=smallButton('Պահպանել կատեգորիան',()=>mutate('setCategory',{category:cat.querySelector('select').value},save));
@@ -342,7 +459,7 @@ async function memberSession(version,host,composeHost,onState,onRefresh){
       const visibility=node('label','','Հասանելիություն'),access=node('select');access.name='visibility';
       for(const [value,label] of [['public','Հանրային'],['private','Փակ']]){const option=node('option','',label);option.value=value;access.append(option)}visibility.append(access);
       const saveVisibility=smallButton('Պահպանել հասանելիությունը',()=>{if(access.value==='private'&&!confirm('Դարձնե՞լ համայնքը փակ։ Այն անհասանելի կլինի նաև բաժանորդներին։ Հետագայում կարող ես վերաբացել «Իմ համայնքները» բաժնից։'))return;mutate('setVisibility',{visibility:access.value},saveVisibility)});
-      settings.append(cat,save,visibility,saveVisibility,node('p','muted','Փակ համայնքը ժամանակավորապես անհասանելի կլինի բոլոր այցելուներին և բաժանորդներին։'),photo,node('p','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'),manage);host.append(settings);
+      settings.append(cat,save,visibility,saveVisibility,node('p','muted','Փակ համայնքը ժամանակավորապես անհասանելի կլինի բոլոր այցելուներին և բաժանորդներին։'),photo,node('p','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'),manage);manageBody.append(settings);
     }
     if(s.type==='topic_chat'){
       const topicForm=(action,label,title='')=>{
@@ -357,22 +474,23 @@ async function memberSession(version,host,composeHost,onState,onRefresh){
           manage.append(topicForm('createTopic','Ստեղծել թեմա'),control(state.topicRequestsOpen?'Անջատել անդամների հայտերը':'Միացնել անդամների հայտերը','topicRequestSwitch',{value:state.topicRequestsOpen?0:1}),node('h3','','Սպասող թեմաների հայտեր'));
           for(const req of state.topicRequests??[]){const line=node('div','topic-request-row'),buttons=node('div','interaction-row');buttons.append(control('Հաստատել','reviewTopicRequest',{request:req.id,decision:'approve'}),control('Մերժել','reviewTopicRequest',{request:req.id,decision:'reject'}));line.append(node('strong','',req.title),node('p','muted',req.handle),buttons);manage.append(line)}
           if(!state.topicRequests?.length)manage.append(node('p','muted','Սպասող հայտեր չկան։'))
-        }host.append(manage);
+        }manageBody.prepend(manage);
       }else if(!t&&state.joined&&state.topicRequestsOpen){
         const details=node('details','admin-settings');details.append(node('summary','','＋ Առաջարկել նոր թեմա'),topicForm('requestTopic','Ուղարկել հաստատման'));host.append(details);
       }
     }
-    if(state.globalModerator&&!state.owner){const photo=smallButton('🖼️ Ավելացնել գլխավոր նկար',()=>{});photo.disabled=true;host.append(photo,node('p','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'))}
+    if(state.globalModerator&&!state.owner){const photo=smallButton('🖼️ Ավելացնել գլխավոր նկար',()=>{});photo.disabled=true;manageBody.append(photo,node('p','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'))}
     host.append(status);
     if(!composeHost)return;
     composeHost.replaceChildren();textarea=null;replyBox=null;reply=null;
     if(!state.canWrite){composeHost.append(node('p','muted',state.topicClosed?'Թեման փակ է նոր հաղորդագրությունների համար։':!state.postingOpen?'Անդամների հրապարակումները փակ են։':s.type==='channel'?'Այս ալիքում հրապարակում են միայն լիազորված անձինք։':'Հաղորդագրություն գրելու համար միացիր համայնքին։'));return}
     const form=node('form','community-composer');replyBox=node('div','reply-selection');textarea=node('textarea');textarea.rows=3;textarea.maxLength=2000;textarea.required=true;textarea.placeholder='Գրել հաղորդագրություն…';textarea.setAttribute('aria-label','Հաղորդագրություն');
-    const controls=node('div','interaction-row');for(const title of ['📎 Կցել ֆայլ','🖼️ Կցել նկար']){const b=smallButton(title,()=>{});b.disabled=true;controls.append(b)}
-    const send=node('button','community-primary',s.type==='channel'?'Ուղարկել հաստատման':'Ուղարկել');send.type='submit';controls.append(send);
+    const controls=node('div','interaction-row'),attachments=node('details','attachment-options');attachments.append(node('summary','','📎 Կցորդներ (առայժմ անհասանելի)'));
+    const disabled=node('div','interaction-row');for(const title of ['📎 Կցել ֆայլ','🖼️ Կցել նկար']){const b=smallButton(title,()=>{});b.disabled=true;disabled.append(b)}attachments.append(disabled,node('p','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'));controls.append(attachments)
+    const send=node('button','community-primary',s.type==='channel'?'Ուղարկել հաստատման':'Ուղարկել');send.type='submit';send.classList.add('composer-send');controls.append(send);
     const composeStatus=node('p','muted');composeStatus.setAttribute('role','status');
-    if(state.canPostAsCommunity)form.append(authorIdentityField(state.handle,s.title));
-    form.append(replyBox,textarea,controls,node('p','muted','Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում։'),composeStatus);
+    form.append(node('h3','composer-heading',s.type==='channel'?'Նոր հրապարակում':'Գրել հաղորդագրություն'));if(state.canPostAsCommunity)form.append(authorIdentityField(state.handle,s.title));
+    form.append(replyBox,textarea,controls,composeStatus);
     form.onsubmit=e=>{e.preventDefault();const body=textarea.value.trim();if(!body)return;composeStatus.textContent='Ուղարկվում է…';const old=textarea.value;mutate('publish',{body,authorMode:form.querySelector('select[name=authorMode]')?.value??'personal',...(reply?{reply:reply.id}:{})},send,data=>{if(textarea.value===old)textarea.value='';clearReply();composeStatus.textContent=data.published?'Հրապարակված է։':'Սպասում է հաստատման։'}).then(()=>{if(composeStatus.textContent==='Ուղարկվում է…')composeStatus.textContent=status.textContent})};
     composeHost.append(form);
   }
@@ -404,27 +522,84 @@ function categorySection(){
   }
   section.append(button,panel);return section;
 }
-function renderMenu(){sidebar.replaceChildren();const create=smallButton('＋ Ստեղծել համայնք',createCommunityDialog,true);create.classList.add('create-community');sidebar.append(create);const search=node('input','search');search.type='search';search.placeholder='Որոնել չատ կամ ալիք…';search.setAttribute('aria-label','Որոնել չատ կամ ալիք');search.value=query;search.oninput=()=>{query=search.value;const pos=search.selectionStart;renderMenu();const next=sidebar.querySelector('input');next.focus();try{next.setSelectionRange(pos,pos)}catch{}};sidebar.append(search);const categoryRows=publicCategories.filter(c=>Number.isSafeInteger(c.id)&&typeof c.name==='string').map(c=>[String(c.id),c.name]).sort((a,b)=>a[1].localeCompare(b[1],'hy'));if(categoryRows.length){const filter=node('select','category-filter');filter.setAttribute('aria-label','Համայնքի կատեգորիա');const all=node('option','','Բոլոր կատեգորիաները');all.value='';filter.append(all);for(const [id,name] of categoryRows){const opt=node('option','',name);opt.value=id;filter.append(opt)}if(categoryFilter&&!categoryRows.some(r=>r[0]===categoryFilter))categoryFilter='';filter.value=categoryFilter;filter.onchange=()=>{categoryFilter=filter.value;renderMenu();sidebar.querySelector('select')?.focus()};sidebar.append(filter)}if(menuLoading)sidebar.append(node('p','notice','Բեռնվում է…'));if(menuError)sidebar.append(node('p','notice','Տվյալները չեն բեռնվել։ Թարմացրու էջը։'));groups.forEach((g,i)=>{const matches=g.spaces.filter(s=>(!categoryFilter||String(s.category_id)===categoryFilter)&&(s.title+' '+(s.description||'')+' '+(s.category_name||'')).toLocaleLowerCase('hy').includes(query.trim().toLocaleLowerCase('hy')));if(categoryFilter&&!matches.length)return;if(query.trim()&&!matches.length&&!(i===4&&guideItems.some(x=>(x.title+' '+x.body).toLocaleLowerCase('hy').includes(query.trim().toLocaleLowerCase('hy')))))return;const section=node('section','section'),button=node('button','section-toggle');button.type='button';button.setAttribute('aria-expanded',String(!!query.trim()||!!categoryFilter||i===expanded));button.setAttribute('aria-controls','group-'+i);button.append(node('span','dot',g.icon),node('span','',g.title+(g.spaces.length?' · '+g.spaces.length:'')),node('span','chevron','⌄'));button.onclick=()=>{query='';expanded=expanded===i?-1:i;renderMenu();sidebar.querySelectorAll('.section-toggle')[i]?.focus()};const panel=node('div');panel.id='group-'+i;panel.hidden=!query.trim()&&!categoryFilter&&expanded!==i;matches.forEach(s=>{const b=node('button','space');const arrow=node('span','','›');arrow.setAttribute('aria-hidden','true');const name=node('span','space-name',s.title);const meta=[s.category_name,Number.isSafeInteger(s.subscriber_count)?s.subscriber_count.toLocaleString('hy-AM')+' բաժանորդ':''].filter(Boolean).join(' · ');if(meta)name.append(node('small','',meta));b.append(communityAvatar(),name,arrow);b.onclick=()=>openSpace(s);panel.append(b)});if(i===4&&!categoryFilter){if(guideLoading)panel.append(node('p','notice','Բեռնվում է…'));else if(guideError)panel.append(node('p','notice','Տեղեկությունները չեն բեռնվել։ Թարմացրու էջը։'));else for(const entry of guideItems){const d=node('details','pin');d.append(node('summary','',entry.title),messageBody(entry.body));panel.append(d)}}else if(!g.spaces.length&&!menuError&&!menuLoading)panel.append(node('p','notice','Դեռ հանրային տարածքներ չկան։'));section.append(button,panel);sidebar.append(section)});if(!query.trim()&&!categoryFilter){sidebar.append(categorySection(),statsSection());}if((query.trim()||categoryFilter)&&!sidebar.querySelector('.section')&&!menuLoading&&!menuError)sidebar.append(node('p','notice','Համապատասխան չատ կամ ալիք չկա։'))}
+function modeGroups(){return directoryMode==='chats'?[0,1]:directoryMode==='channels'?[2,3]:[0,1,2,3,4]}
+function spaceRow(s){
+  const b=node('button','space');b.type='button';
+  if(selected?.id===s.id)b.setAttribute('aria-current','true');
+  const name=node('span','space-name',s.title),meta=[directoryMode==='home'?s.kind:'',s.category_name,Number.isSafeInteger(s.subscriber_count)?s.subscriber_count.toLocaleString('hy-AM')+' բաժանորդ':''].filter(Boolean).join(' · ');
+  if(meta)name.append(node('small','',meta));const arrow=node('span','','›');arrow.setAttribute('aria-hidden','true');
+  b.append(communityAvatar(),name,arrow);b.onclick=()=>openSpace(s);return b
+}
+function renderMenu(){
+  sidebar.replaceChildren();
+  const mode=directoryMode,indices=modeGroups(),count=indices.reduce((n,i)=>n+groups[i].spaces.length,0);
+  const header=node('div','directory-header'),copy=node('div');
+  copy.append(node('h2','',mode==='chats'?'Չատեր և թեմաներ':mode==='channels'?'Ալիքներ':'Համայնքներ'));
+  if(!menuLoading&&!menuError)copy.append(node('p','muted',count.toLocaleString('hy-AM')+' հանրային համայնք'));
+  const create=smallButton('＋ Ստեղծել',createCommunityDialog,true);create.classList.add('create-community');create.setAttribute('aria-label','Ստեղծել համայնք');header.append(copy,create);sidebar.append(header);
+  const controls=node('div','directory-search'),search=node('input','search');search.type='search';search.placeholder='Որոնել համայնք…';search.setAttribute('aria-label','Որոնել համայնք');search.value=query;
+  search.oninput=()=>{query=search.value;const pos=search.selectionStart;renderMenu();const next=sidebar.querySelector('input');next?.focus();try{next?.setSelectionRange(pos,pos)}catch{}};controls.append(search);
+  const categoryRows=publicCategories.filter(c=>Number.isSafeInteger(c.id)&&typeof c.name==='string').map(c=>[String(c.id),c.name]).sort((a,b)=>a[1].localeCompare(b[1],'hy'));
+  if(categoryRows.length){const filter=node('select','category-filter');filter.setAttribute('aria-label','Համայնքի կատեգորիա');const all=node('option','','Բոլոր կատեգորիաները');all.value='';filter.append(all);for(const [id,name] of categoryRows){const opt=node('option','',name);opt.value=id;filter.append(opt)}if(categoryFilter&&!categoryRows.some(r=>r[0]===categoryFilter))categoryFilter='';filter.value=categoryFilter;filter.onchange=()=>{categoryFilter=filter.value;renderMenu();sidebar.querySelector('select')?.focus()};controls.append(filter)}
+  sidebar.append(controls);
+  if(menuLoading)sidebar.append(node('p','notice','Բեռնվում է…'));
+  if(menuError){const notice=node('div','notice');notice.append(node('p','','Համայնքների ցանկը չբեռնվեց։'),smallButton('Կրկին փորձել',loadSpaces));sidebar.append(notice)}
+  const term=query.trim().toLocaleLowerCase('hy'),filtering=!!term||!!categoryFilter;
+  let visibleGroups=0;
+  for(const i of indices){
+    const g=groups[i],matches=g.spaces.filter(s=>(!categoryFilter||String(s.category_id)===categoryFilter)&&(s.title+' '+(s.description||'')+' '+(s.category_name||'')).toLocaleLowerCase('hy').includes(term));
+    const matchesGuide=i===4&&!categoryFilter&&guideItems.some(x=>(x.title+' '+x.body).toLocaleLowerCase('hy').includes(term));
+    if(filtering&&!matches.length&&!matchesGuide)continue;
+    if(i===4&&!filtering)continue;
+    visibleGroups++;
+    const section=node('section','section'),button=node('button','section-toggle');button.id='group-button-'+i;button.type='button';
+    const show=filtering||mode!=='home'||expanded===i;
+    const folded=!filtering&&mode!=='home'&&expanded===i;
+    button.setAttribute('aria-expanded',String(show&&!folded));button.setAttribute('aria-controls','group-'+i);
+    const label=node('span','group-label',g.title),badge=node('span','group-count',(filtering?matches.length:g.spaces.length).toLocaleString('hy-AM'));
+    button.append(node('span','dot',g.icon),label,badge,node('span','chevron','⌄'));
+    button.onclick=()=>{if(filtering){query='';categoryFilter=''}expanded=expanded===i?-1:i;renderMenu();document.getElementById(button.id)?.focus()};
+    const panel=node('div');panel.id='group-'+i;panel.hidden=!show||folded;
+    for(const s of matches)panel.append(spaceRow(s,i));
+    if(i===4&&!categoryFilter){for(const entry of guideItems.filter(x=>!term||(x.title+' '+x.body).toLocaleLowerCase('hy').includes(term))){const d=node('details','pin');d.append(node('summary','',entry.title),messageBody(entry.body));panel.append(d)}}
+    else if(!matches.length&&!menuError&&!menuLoading)panel.append(node('p','notice','Այս բաժնում դեռ հանրային համայնք չկա։'));
+    section.append(button,panel);sidebar.append(section)
+  }
+  if(!filtering&&mode==='home'){
+    sidebar.append(node('h3','directory-title','Բացահայտել ըստ կատեգորիաների'),categorySection(),node('h3','directory-title','Տեղեկություններ'));
+    const g=groups[4],info=node('section','section'),b=node('button','section-toggle'),panel=node('div');b.id='group-button-4';panel.id='group-4';
+    b.setAttribute('aria-controls',panel.id);b.setAttribute('aria-expanded',String(expanded===4));b.append(node('span','dot',g.icon),node('span','group-label','Համայնքի մասին և կանոններ'),node('span','chevron','⌄'));
+    b.onclick=()=>{expanded=expanded===4?-1:4;renderMenu();document.getElementById(b.id)?.focus()};panel.hidden=expanded!==4;
+    for(const s of g.spaces)panel.append(spaceRow(s,4));
+    if(guideLoading)panel.append(node('p','notice','Բեռնվում է…'));else if(guideError)panel.append(node('p','notice','Տեղեկությունները չեն բեռնվել։'));else for(const entry of guideItems){const d=node('details','pin');d.append(node('summary','',entry.title),messageBody(entry.body));panel.append(d)}
+    info.append(b,panel);sidebar.append(info,statsSection());
+  }
+  if(filtering&&!visibleGroups&&!menuLoading&&!menuError)sidebar.append(node('p','notice','Համապատասխան համայնք չի գտնվել։'))
+}
 function shareURL(s,t){const u=new URL('/',location.origin);if(s){u.searchParams.set('space',String(s.id));if(t)u.searchParams.set('topic',String(t.id))}return u}
-function writeURL(s,t,replace=false){const u=shareURL(s,t);if(u.href===location.href)return;const depth=Number.isSafeInteger(history.state?.yoDepth)?history.state.yoDepth:0;history[replace?'replaceState':'pushState']({yoDepth:replace?depth:depth+1},'',u)}
+function writeURL(s,t,replace=false){const u=shareURL(s,t);if(u.href===location.href)return;const depth=Number.isSafeInteger(history.state?.yoDepth)?history.state.yoDepth:0;const prior=new URL(location.href);const previousSpace=readID('space'),previousTopic=readID('topic');const state=replace?{...history.state,yoDepth:depth}:{yoDepth:depth+1,yoFromSpace:previousSpace,yoFromTopic:previousTopic,yoFromView:prior.searchParams.get('view')};history[replace?'replaceState':'pushState'](state,'',u)}
 async function shareCurrent(){const url=shareURL(selected,topic).href;try{if(navigator.share){await navigator.share({title:'YO Community — '+(topic?.title||selected.title),url});return}}catch(e){if(e?.name==='AbortError')return}
 try{await navigator.clipboard.writeText(url);conversation.querySelector('.share-result')?.remove();const p=node('p','notice share-result','Հղումը պատճենված է։');conversation.querySelector('.chathead').after(p)}catch{conversation.querySelector('.share-result')?.remove();const input=node('input','share-result');input.value=url;input.readOnly=true;input.setAttribute('aria-label','Պատճենելու հղում');conversation.querySelector('.chathead').after(input);input.focus();input.select()}}
-async function openSpace(s,requestedTopic=null,writeHistory=true){adminProfileOpen=false;nav(s.type==='channel'?'channels':'chats');selected=s;topic=null;collapsed.clear();delete s.topics;if(writeHistory)writeURL(s,null);renderConversation();syncLayout();if(live&&s.type==='topic_chat'){const v=requestVersion;try{const rows=await getAll('/api/yo/spaces/'+s.id+'/topics');if(v!==requestVersion)return;s.topics=topicTree(rows);if(requestedTopic!==null)topic=s.topics.find(t=>t.id===requestedTopic)||null;renderConversation();if(requestedTopic!==null&&!topic)conversation.append(node('p','notice','Թեման հասանելի չէ։'))}catch{if(v===requestVersion)conversation.append(node('p','notice','Թեմաները չեն բեռնվել։'))}}}
+async function openSpace(s,requestedTopic=null,writeHistory=true){adminProfileOpen=false;directoryMode=s.type==='channel'?'channels':'chats';expanded=-1;nav(directoryMode);selected=s;topic=null;collapsed.clear();delete s.topics;renderMenu();if(writeHistory)writeURL(s,null);renderConversation();syncLayout();window.scrollTo(0,0);if(live&&s.type==='topic_chat'){const v=requestVersion;try{const rows=await getAll('/api/yo/spaces/'+s.id+'/topics');if(v!==requestVersion)return;s.topics=topicTree(rows);if(requestedTopic!==null)topic=s.topics.find(t=>t.id===requestedTopic)||null;renderConversation();if(requestedTopic!==null&&!topic)conversation.append(node('p','notice','Թեման հասանելի չէ։'))}catch{if(v===requestVersion)conversation.append(node('p','notice','Թեմաները չեն բեռնվել։'))}}}
 function readID(key){const raw=new URL(location.href).searchParams.get(key);return raw&&/^[1-9][0-9]*$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null}
-function restoreURL(){if(new URL(location.href).searchParams.get('view')==='admin'){openAdminProfile(false);return}if(menuLoading)return;const id=readID('space'),requested=readID('topic');if(id!==null){const s=groups.flatMap(g=>g.spaces).find(x=>x.id===id);if(s){openSpace(s,requested,false);return}}home(false);if(id!==null||new URL(location.href).searchParams.has('space'))sidebar.prepend(node('p','notice',menuError?'Տարածքը չի բեռնվել։ Փորձիր թարմացնել էջը։':'Տարածքը հասանելի չէ։'));if(location.hash==='#about'){expanded=4;renderMenu()}}
-function goBack(){if((history.state?.yoDepth||0)>0){history.back();return}if(topic){writeURL(selected,null,true);openSpace(selected,null,false);return}writeURL(null,null,true);home(false)}
-function renderConversation(){if(feedTimer!==null){clearInterval(feedTimer);feedTimer=null}const version=++requestVersion;conversation.replaceChildren();if(adminProfileOpen){renderAdminProfile(version);return}if(!selected){conversation.append(node('p','notice desktop-hint','Ընտրիր չատ կամ ալիք։'));return}const head=node('div','chathead'),back=node('button','back','←');back.setAttribute('aria-label',topic?'Վերադառնալ թեմաների ցանկ':'Վերադառնալ մենյու');back.onclick=topic?showTopics:goBack;if(topic)back.classList.add('topic-back');const info=node('div','space-info');info.append(node('h2','',topic?topic.title:selected.title),node('p','muted',topic?selected.title+' · Թեմա':selected.kind+(selected.category_name?' · '+selected.category_name:'')),node('p','muted subscriber-total',Number.isSafeInteger(selected.subscriber_count)?selected.subscriber_count.toLocaleString('hy-AM')+' բաժանորդ':'Բաժանորդների թիվն անհասանելի է'));if(selected.description&&!topic)info.append(node('p','muted',selected.description));const share=node('button','share','↗');share.setAttribute('aria-label','Տարածել հղումը');share.title='Տարածել հղումը';share.onclick=shareCurrent;head.append(back,communityAvatar(),info,share);conversation.append(head);const memberHost=liveAdmin?null:node('section','member-live-panel');if(memberHost)conversation.append(memberHost);
+function restoreURL(){const view=new URL(location.href).searchParams.get('view');if(view==='admin'){openAdminProfile(false);return}if(menuLoading)return;if(view==='chats'||view==='channels'){openDirectory(view,false);return}const id=readID('space'),requested=readID('topic');if(id!==null){const s=groups.flatMap(g=>g.spaces).find(x=>x.id===id);if(s){openSpace(s,requested,false);return}}home(false);if(id!==null||new URL(location.href).searchParams.has('space'))sidebar.prepend(node('p','notice',menuError?'Տարածքը չի բեռնվել։ Փորձիր թարմացնել էջը։':'Տարածքը հասանելի չէ։'));if(location.hash==='#about'){expanded=4;renderMenu()}}
+function goBack(){if((history.state?.yoDepth||0)>0){history.back();return}if(topic){writeURL(selected,null,true);openSpace(selected,null,false);return}openDirectory(directoryMode)}
+function renderConversation(){if(feedTimer!==null){clearInterval(feedTimer);feedTimer=null}const version=++requestVersion;conversation.replaceChildren();if(adminProfileOpen){renderAdminProfile(version);return}if(!selected){
+  const welcome=node('section','welcome-panel');welcome.append(node('h2','','Ընտրիր համայնք'),node('p','muted','Բացիր չատ, քննարկման թեմա կամ տեղեկատվական ալիք։'));
+  const grid=node('div','stats-grid');for(const [i,label,mode] of [[0,'Ընդհանուր չատեր','chats'],[1,'Թեմատիկ համայնքներ','chats'],[2,'Տեղեկատվական ալիքներ','channels'],[3,'Հայտարարությունների ալիքներ','channels']]){const b=node('button','stat-tile');b.type='button';b.append(node('strong','',menuLoading?'…':String(groups[i].spaces.length)),node('small','',label));b.onclick=()=>openDirectory(mode);grid.append(b)}
+  welcome.append(grid);conversation.append(welcome);return
+}const head=node('div','chathead'),back=node('button','back','←');back.setAttribute('aria-label',topic?'Վերադառնալ թեմաների ցանկ':'Վերադառնալ մենյու');back.onclick=topic?showTopics:goBack;if(topic)back.classList.add('topic-back');const info=node('div','space-info');info.append(node('h2','',topic?topic.title:selected.title),node('p','muted',topic?selected.title+' · Թեմա':selected.kind+(selected.category_name?' · '+selected.category_name:'')),node('p','muted subscriber-total',Number.isSafeInteger(selected.subscriber_count)?selected.subscriber_count.toLocaleString('hy-AM')+' բաժանորդ':'Բաժանորդների թիվն անհասանելի է'));if(selected.description&&!topic)info.append(node('p','muted community-desc',selected.description));const share=node('button','share','↗');share.setAttribute('aria-label','Տարածել հղումը');share.title='Տարածել հղումը';share.onclick=shareCurrent;head.append(back,communityAvatar(),info,share);conversation.append(head);const memberHost=liveAdmin?null:node('section','member-live-panel');if(memberHost)conversation.append(memberHost);
 if(live&&selected.type==='topic_chat'&&!selected.topics){conversation.append(node('p','notice','Թեմաները բեռնվում են…'));return}
 if(topic&&topic.topic_closed)conversation.append(node('p','topic-closed-note','🔒 Թեման փակ է նոր հաղորդագրությունների համար։ Նախորդ քննարկումը հասանելի է։'));
-if(liveAdmin)liveAdminPanel();
+const adminComposer=liveAdmin?liveAdminPanel():null;
 if(selected.type==='topic_chat'&&!topic){
   if(memberHost)memberSession(version,memberHost,null,null,null);
   conversation.append(topicDirectory(selected));return
 }
 if(topic){const backToTopics=smallButton('‹ Բոլոր թեմաները',showTopics);backToTopics.classList.add('topic-overview-link');conversation.append(backToTopics)}
 
-renderLiveMessages(version,memberHost);}
-async function renderLiveMessages(version,memberHost){
+renderLiveMessages(version,memberHost,adminComposer);}
+async function renderLiveMessages(version,memberHost,adminComposer){
   const s=selected,t=topic;
   const base=new URL('/api/yo/spaces/'+s.id+'/messages',location.origin);
   if(t)base.searchParams.set('topic',String(t.id));
@@ -437,14 +612,18 @@ async function renderLiveMessages(version,memberHost){
   const reset=smallButton('Մաքրել',()=>{search.value='';modeSelect.value='all';applyFilter()});
   filter.append(search,modeSelect,go,reset);
   const targetRow=node('p','notice');targetRow.hidden=!target;if(target){targetRow.append(node('span','','Առանձին հաղորդագրություն · '));const all=node('a','action-link','Բացել ամբողջ չատը');all.href=shareURL(s,t).href;targetRow.append(all)}
-  const refresh=smallButton('Թարմացնել հաղորդագրությունները',()=>reload());
+  const refresh=smallButton('↻ Թարմացնել',()=>reload());refresh.setAttribute('aria-label','Թարմացնել հաղորդագրությունները');
   const area=node('div','messages'),status=node('p','notice','Բեռնվում է…'),older=smallButton('Բեռնել ավելի հին հաղորդագրությունները',()=>load(false));
   older.hidden=true;
-  const composer=node('div','member-composer-host');
-  conversation.append(filter,targetRow,refresh,older,area,status,composer);
+  const composer=node('div','member-composer-host'),toolbar=node('div','feed-toolbar'),tools=node('details','feed-tools'),filterSummary=node('summary','control-summary','Որոնում և զտիչներ');
+  const latest=smallButton('↓ Վերջին',()=>{const rows=area.querySelectorAll('.bubble');rows[rows.length-1]?.scrollIntoView({block:'end'})});latest.hidden=true;
+  const write=smallButton('＋ Գրել',()=>{const field=(adminComposer??composer).querySelector('textarea');field?.scrollIntoView({block:'center'});field?.focus()},true);write.hidden=!adminComposer;
+  tools.append(filterSummary,filter);toolbar.append(tools,refresh,latest,write);conversation.append(toolbar,targetRow,older,area,status);
+  if(adminComposer){conversation.append(adminComposer);adminComposer.addEventListener('yo:published',()=>{search.value='';modeSelect.value='all';applyFilter();adminComposer.scrollIntoView({block:'nearest'})})}else conversation.append(composer);
   const pathFor=(exact=null)=>{const u=new URL(base);if(exact){u.searchParams.set('message',String(exact));return u.href}if(target)u.searchParams.set('message',String(target));if(queryText)u.searchParams.set('q',queryText);if(mode!=='all')u.searchParams.set('mode',mode);return u.href};
   function applyFilter(){
     target=null;targetRow.hidden=true;queryText=search.value.trim();mode=modeSelect.value;
+    filterSummary.textContent=queryText||mode!=='all'?'Զտիչներ · ակտիվ':'Որոնում և զտիչներ';
     const url=shareURL(s,t);history.replaceState(history.state,'',url);
     reload();
   }
@@ -475,7 +654,7 @@ async function renderLiveMessages(version,memberHost){
       if(day!==last){area.append(node('p','date',day));last=day}
       const asCommunity=m.author_mode==='community',rights=communityRights.get(m.id);
       const own=!!member&&(asCommunity?rights?.own===true:member.state.handle===m.author&&m.is_admin!==1);
-      const card=node('article','bubble'+(own?' own-message':''));card.id='message-'+m.id;
+      const card=node('article','bubble'+(own?' own-message':'')+(m.is_admin===1?' admin-message':''));card.id='message-'+m.id;
       const author=node('strong','',m.author||'YO Community');card.append(author);if(asCommunity)card.append(node('span','community-author-label','Համայնք'));
       if(m.reply_to&&m.reply_excerpt){const link=node('a','reply-preview','↪ '+m.reply_excerpt);link.href=messageURL(m.reply_to);card.append(link)}
       card.append(messageBody(m.body),node('p','muted',(m.pinned?'📌 · ':'')+date.toLocaleTimeString('hy-AM',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Yerevan'})+(m.edited_at?' · Խմբագրված':'')));
@@ -484,13 +663,13 @@ async function renderLiveMessages(version,memberHost){
         if(member?.state?.canReact){const button=smallButton(emoji+(number?' '+number:''),()=>member.mutate('reaction',{message:m.id,reaction:key},button));button.setAttribute('aria-label',emoji+' արձագանք'+(number?' · '+number:''));counts.append(button)}
         else if(number>0)counts.append(node('span','reaction-count',emoji+' '+number));
       }
-      if(member?.state?.canReact)counts.append(smallButton('Հանել իմ արձագանքը',()=>member.mutate('reaction',{message:m.id,reaction:'none'})));
+      if(member?.state?.canReact){const clear=smallButton('Հանել արձագանքը',()=>member.mutate('reaction',{message:m.id,reaction:'none'}));clear.classList.add('reaction-remove');counts.append(clear)}
       if(counts.childElementCount)card.append(counts);
-      const actions=node('details','message-actions');actions.append(node('summary','','Գործողություններ'));
+      const actions=node('details','message-actions');actions.append(node('summary','','⋯ Գործողություններ'));
       const linkResult=node('div','muted');
       actions.append(smallButton('Տարածել հղումը',()=>shareMessage(m,linkResult)),linkResult);
       if(member?.state?.canWrite&&s.type!=='channel')actions.append(smallButton('Պատասխանել',()=>member.selectReply(m)));
-      if(liveAdmin&&s.type!=='channel')actions.append(smallButton('Պատասխանել որպես ադմին',()=>{
+      if(liveAdmin&&adminComposer&&s.type!=='channel')actions.append(smallButton('Պատասխանել որպես ադմին',()=>{
         const field=conversation.querySelector('.admin-compose input[name=reply]'),preview=conversation.querySelector('.admin-compose .reply-selection'),body=conversation.querySelector('.admin-compose textarea');
         if(field&&preview&&body){field.value=String(m.id);preview.replaceChildren(node('span','','Պատասխան՝ '+String(m.body).slice(0,90)),smallButton('×',()=>{field.value='';preview.replaceChildren()}));body.focus();body.scrollIntoView({block:'nearest'})}
       }));
@@ -504,7 +683,7 @@ async function renderLiveMessages(version,memberHost){
       }else if(member?.state?.canModerate&&(asCommunity?rights?.canModerate===true:m.is_admin!==1&&m.author!=='YO Community')){
         actions.append(smallButton('Մոդերացիա · Թաքցնել',()=>{if(confirm('Թաքցնե՞լ հաղորդագրությունը։'))member.mutate('moderatorHide',{message:m.id})}));
       }
-      if(liveAdmin)card.append(liveMessageControls(m,asCommunity&&rights?.own===true));
+      if(liveAdmin)actions.append(liveMessageControls(m,asCommunity&&rights?.own===true));
       else if(member){
         const report=node('details','admin-settings');report.append(node('summary','','Հաղորդել խնդրի մասին'));
         const select=node('select');select.setAttribute('aria-label','Բողոքի պատճառ');
@@ -515,7 +694,7 @@ async function renderLiveMessages(version,memberHost){
     }
     checkCommunityRights();
   }
-  function showStatus(){status.textContent=items.length?'':target?'Հաղորդագրությունն անհասանելի է։':queryText||mode!=='all'?'Արդյունքներ չկան։':'Դեռ հաղորդագրություններ չկան։';status.hidden=items.length>0}
+  function showStatus(){latest.hidden=!items.length;status.textContent=items.length?'':target?'Հաղորդագրությունն անհասանելի է։':queryText||mode!=='all'?'Արդյունքներ չկան։':'Դեռ հաղորդագրություններ չկան։';status.hidden=items.length>0}
   async function load(resetItems){
     if(loading&&!resetItems)return;const seq=resetItems?++loadVersion:loadVersion;
     if(resetItems){cursor=null;items=[];communityRights.clear()}loading=true;older.disabled=true;status.hidden=false;status.textContent='Բեռնվում է…';
@@ -529,7 +708,7 @@ async function renderLiveMessages(version,memberHost){
     try{const p=await getPage(pathFor(id));if(version!==requestVersion)return;const index=items.findIndex(x=>x.id===id);if(index!==-1){if(p.items.length)items[index]=p.items[0];else items.splice(index,1);draw();showStatus()}}
     catch{reload()}
   }
-  if(memberHost&&!liveAdmin)memberSession(version,memberHost,composer,c=>{member=c;communityRights.clear();draw()},(action,values,result)=>{
+  if(memberHost&&!liveAdmin)memberSession(version,memberHost,composer,c=>{member=c;write.hidden=!c.state.canWrite;communityRights.clear();draw()},(action,values,result)=>{
     if(action==='publish'&&result.published){search.value='';modeSelect.value='all';applyFilter()}
     else if(action!=='publish'&&action!=='report')refreshOne(Number(values.message));
   });
@@ -548,10 +727,14 @@ async function renderLiveMessages(version,memberHost){
 
 function syncLayout(){const open=!!selected||adminProfileOpen;sidebar.hidden=mobile()&&open;conversation.hidden=mobile()&&!open}
 function nav(id){document.querySelectorAll('.bottom button').forEach(b=>b.removeAttribute('aria-current'));document.getElementById(id).setAttribute('aria-current','page')}
-function home(writeHistory=true){if(writeHistory)writeURL(null,null);adminProfileOpen=false;selected=null;topic=null;expanded=-1;query='';categoryFilter='';nav('home');renderMenu();renderConversation();syncLayout()}
+function openDirectory(mode='home',writeHistory=true){
+  if(writeHistory){const u=new URL('/',location.origin);if(mode!=='home')u.searchParams.set('view',mode);if(u.href!==location.href){const depth=Number.isSafeInteger(history.state?.yoDepth)?history.state.yoDepth:0;history.pushState({yoDepth:depth+1},'',u)}}
+  directoryMode=mode;adminProfileOpen=false;selected=null;topic=null;expanded=-1;query='';categoryFilter='';nav(mode);renderMenu();renderConversation();syncLayout();window.scrollTo(0,0)
+}
+function home(writeHistory=true){openDirectory('home',writeHistory)}
 document.getElementById('home').onclick=()=>home();
-document.getElementById('chats').onclick=()=>{home();expanded=0;nav('chats');renderMenu()};
+document.getElementById('chats').onclick=()=>openDirectory('chats');
 document.getElementById('member').onclick=()=>{if(liveAdmin)openAdminProfile();else location.href='/yo-account'};
-document.getElementById('channels').onclick=()=>{home();expanded=2;nav('channels');renderMenu()};
+document.getElementById('channels').onclick=()=>openDirectory('channels');
 const favicon=node('link');favicon.rel='icon';favicon.href=document.querySelector('.yo-brand-logo').src;document.head.append(favicon);document.getElementById('refresh').onclick=()=>location.reload();window.addEventListener('resize',syncLayout);window.addEventListener('popstate',restoreURL);home(false);if(live){if(new URL(location.href).searchParams.get('view')==='admin')openAdminProfile(false);loadSpaces().then(()=>{if(!adminProfileOpen)restoreURL()});loadInfo();loadLiveAdmin();}
 </script></body></html>
