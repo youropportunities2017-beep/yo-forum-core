@@ -53,14 +53,14 @@ export class YoWrite {
   }
   async createMessage(spaceId: number, body: string, topicId: number | null = null): Promise<number> {
     const space = await this.space(spaceId);
-    // Staff-only draft creation for first alpha; scoped publishing comes later.
+    // Admin console: publish directly only in public chats with visible topics. Channels and non-public content remain drafts.
     requirePermission(this.actor.gid === 1 && permits('publish',this.actor,space));
     if (space.kind === 'topic_chat') {
       if (topicId === null || !validId(topicId)) throw new YoWriteError(400,'Topic required');
       const topic = await this.db.prepare("SELECT id FROM yo_topics WHERE id = ? AND space_id = ? AND status <> 'archived'").bind(topicId,spaceId).first();
       if (!topic) throw new YoWriteError(404,'Topic not found');
     } else if (topicId !== null) throw new YoWriteError(400,'Invalid topic');
-    const row = await this.db.prepare('INSERT INTO yo_messages (space_id,space_kind,topic_id,author_uid,body,created_at) VALUES (?,?,?,?,?,?) RETURNING id').bind(spaceId,space.kind,topicId,this.actor.uid,clean(body,10000),now()).first<{id:number}>();
+    const row = await this.db.prepare("WITH RECURSIVE visible(id,depth) AS (SELECT id,depth FROM yo_topics WHERE space_id=? AND parent_id IS NULL AND depth=1 AND status='published' UNION ALL SELECT t.id,t.depth FROM yo_topics t JOIN visible v ON t.parent_id=v.id AND t.depth=v.depth+1 WHERE t.space_id=? AND t.status='published' AND t.depth<=3) INSERT INTO yo_messages (space_id,space_kind,topic_id,author_uid,body,created_at,status) SELECT s.id,s.kind,?,?,?,?,CASE WHEN s.status='published' AND s.visibility='public' AND (s.kind='chat' OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM visible WHERE id=?))) THEN 'published' ELSE 'draft' END FROM yo_spaces s WHERE s.id=? AND s.status<>'archived' RETURNING id").bind(spaceId,spaceId,topicId,this.actor.uid,clean(body,10000),now(),topicId,spaceId).first<{id:number}>();
     if (!row) throw new YoWriteError(503,'Write failed');
     return row.id;
   }

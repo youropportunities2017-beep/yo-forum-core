@@ -520,7 +520,7 @@ export default {
         headers.set('Cache-Control', 'no-store');
         headers.set('X-Robots-Tag', 'noindex, nofollow');
         headers.set('X-Content-Type-Options', 'nosniff');
-        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-lRbMBzlLfVcbLTRBG6gvMNSdWPE1FlVKtikEvkOPl+8='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-oHkcyRzhg3mDqf0QeTVFLuMAbTyRig+IjaVhxu+UF2M='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return new Response(asset.body, { status: asset.status, headers });
       });
     }
