@@ -9,5 +9,7 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
+    // Isolate time-sensitive auth CPU checks from other test-file workloads.
+    fileParallelism: false,
   },
 });

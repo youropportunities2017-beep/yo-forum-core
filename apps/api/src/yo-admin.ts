@@ -316,6 +316,14 @@ export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
     const f=await readForm(req);if(!f)return json({error:'Invalid request'},400);
     const nonce=getCookie(req,LIVE_CSRF)??'',offered=f.get('csrf')??'';
     if(!/^[a-f0-9]{32}$/.test(nonce)||!await equal(nonce,offered))return json({error:'Refresh required'},403);
+    if(f.get('action')==='createCommunity'){
+      const actor={uid:Number(a.uid),gid:1,banned:false};
+      const publish=f.get('publish')==='1';
+      const write=new YoWrite(env.DB,actor);
+      const space=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds),categoryId:categoryValue(f.get('category'))});
+      if(publish)await new YoContent(env.DB,actor).setSpaceState(space,'published','public');
+      return json({ok:true,space,published:publish});
+    }
     return json({ok:true,...await liveAdminAction(env,Number(a.uid),f)});
   }catch(e){
     const status=e instanceof YoWriteError||e instanceof GovernanceError?e.status:503;

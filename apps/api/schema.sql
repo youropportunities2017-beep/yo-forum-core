@@ -11,9 +11,9 @@
 --   pnpm --filter @freeidx/api db:apply && pnpm --filter @freeidx/api db:schema:dump
 -- 并把 migrations/ 与 schema.sql 一起提交。
 --
--- 对象统计：53 表 / 94 索引
+-- 对象统计：54 表 / 96 索引
 
--- ===== 表（53）=====
+-- ===== 表（54）=====
 CREATE TABLE bbs_ad_slot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position TEXT NOT NULL DEFAULT '',
@@ -536,6 +536,7 @@ CREATE TABLE yo_messages (
   pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
   created_at INTEGER NOT NULL,
   edited_at INTEGER,
+  reply_to INTEGER REFERENCES yo_messages(id) ON DELETE SET NULL,
   CHECK((space_kind = 'topic_chat' AND topic_id IS NOT NULL) OR (space_kind IN ('chat','channel') AND topic_id IS NULL)),
   FOREIGN KEY(space_id, space_kind) REFERENCES yo_spaces(id, kind),
   FOREIGN KEY(space_id, topic_id) REFERENCES yo_topics(space_id, id)
@@ -556,6 +557,13 @@ CREATE TABLE yo_owner_appointments (
   appointed_by INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
   PRIMARY KEY(space_id,uid),
   FOREIGN KEY(space_id,uid) REFERENCES yo_space_roles(space_id,uid) ON DELETE CASCADE
+);
+
+CREATE TABLE yo_reactions (
+  message_id INTEGER NOT NULL REFERENCES yo_messages(id) ON DELETE CASCADE,
+  uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  reaction TEXT NOT NULL CHECK(reaction IN ('like','heart','thanks','celebrate')),
+  PRIMARY KEY(message_id,uid)
 );
 
 CREATE TABLE yo_role_invites (
@@ -636,7 +644,7 @@ CREATE TABLE yo_topics (
   FOREIGN KEY(space_id, parent_id, parent_depth) REFERENCES yo_topics(space_id, id, depth)
 );
 
--- ===== 索引（94）=====
+-- ===== 索引（96）=====
 CREATE INDEX bbs_ad_slot_position ON bbs_ad_slot (position, enabled, sort);
 
 CREATE INDEX bbs_announcement_isshow ON bbs_announcement (isshow, aid);
@@ -802,6 +810,10 @@ CREATE INDEX yo_member_sessions_uid_idx ON yo_member_sessions(uid,expires_at);
 CREATE INDEX yo_member_state_idx ON yo_member_accounts(state,uid);
 
 CREATE INDEX yo_messages_feed_idx ON yo_messages(space_id, topic_id, status, id);
+
+CREATE INDEX yo_messages_pinned_idx ON yo_messages(space_id,topic_id,status,pinned,id);
+
+CREATE INDEX yo_reactions_uid_idx ON yo_reactions(uid,message_id);
 
 CREATE INDEX yo_reports_state_idx ON yo_message_reports(state,id);
 

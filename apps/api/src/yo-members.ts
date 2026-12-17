@@ -1,4 +1,5 @@
-import { assignCategory,changeSubscription,subscriptionPanel,subscriptionsPanel } from './yo-directory';
+import { memberCommunityState, memberInteraction } from './yo-interactions';
+import { categories,assignCategory,changeSubscription,subscriptionPanel,subscriptionsPanel } from './yo-directory';
 import type { Env } from './types/env';
 import { hashPassword, verifyClientPassword } from './core/auth';
 import { memberSpaceLists,memberSpacesPanel,requestSpace,inviteLocalModerator,respondLocalInvite,removeOwnerModerator,revokeLocalInvite } from './yo-ownership';
@@ -76,7 +77,7 @@ function page(content:(field:string)=>string,status=200,script=false,providedNon
 function form(field:string,action:string,inner:string){return '<form method="post" action="'+path+'">'+field+hidden('action',action)+inner+'</form>';}
 function menu(){return '<nav><a href="'+path+'">Մուտք</a><a href="'+path+'?view=register">Գրանցում</a><a href="'+path+'?view=recover">Վերականգնել մուտքը</a></nav>';}
 function passwordFields(){return '<label>Գաղտնաբառ<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><label>Կրկնել գաղտնաբառը<input name="repeat" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><small>Օգտագործեք եզակի գաղտնաբառ կամ երկար անցաբառ՝ առնվազն 12 նիշ։</small>';}
-function login(message='',status=200,subscriptionSpace:number|null=null){return page(field=>'<h1>Անդամի մուտք</h1>'+(message?'<p class="error">'+esc(message)+'</p>':'')+form(field,'login',(subscriptionSpace?hidden('subscriptionSpace',subscriptionSpace):'')+'<label>Օգտանուն<input name="handle" required maxlength="24" autocomplete="username" autocapitalize="none"></label><label>Գաղտնաբառ<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label><button>Մուտք</button>')+menu(),status);}
+function login(message='',status=200,subscriptionSpace:number|null=null,liveSpace:number|null=null,liveTopic:number|null=null,liveReturn=false){return page(field=>'<h1>Անդամի մուտք</h1>'+(message?'<p class="error">'+esc(message)+'</p>':'')+form(field,'login',(subscriptionSpace?hidden('subscriptionSpace',subscriptionSpace):'')+(liveReturn?hidden('liveReturn','1')+(liveSpace?hidden('liveSpace',liveSpace):'')+(liveTopic?hidden('liveTopic',liveTopic):''):'')+'<label>Օգտանուն<input name="handle" required maxlength="24" autocomplete="username" autocapitalize="none"></label><label>Գաղտնաբառ<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label><button>Մուտք</button>')+menu(),status);}
 async function isOpen(env:Env){const row=await env.DB.prepare('SELECT registration_open FROM yo_member_settings WHERE id=1').first<{registration_open:number}>();return row?.registration_open===1;}
 async function registration(env:Env,message='',status=200){
   const open=await isOpen(env);
@@ -139,7 +140,13 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       const view=url.searchParams.get('view');
       if(view==='register')return await registration(env);
       if(view==='recover')return recoverPage();
-      const m=await current(req,env);return m?await memberToolPage(env,m,url,url.searchParams.get('saved')==='1'?'Գործողությունը պահպանվել է։':''):login(view==='compose'||view==='report'||view==='moderation'||view==='spaces'||view==='subscription'||view==='subscriptions'?'Մուտք գործեք և բացեք համապատասխան գործիքը համայնքից։':'',200,view==='subscription'?positive(url.searchParams.get('space')):null);
+      const m=await current(req,env);
+      if(view==='live'){
+        const space=positive(url.searchParams.get('space')),topic=space?positive(url.searchParams.get('topic')):null;
+        if(m?.state==='active')return redirect('/'+(space?'?space='+space+(topic?'&topic='+topic:''):''));
+        return m?await memberPage(env,m,'Հաշիվդ սպասում է հաստատման։'):login('',200,null,space,topic,true);
+      }
+      return m?await memberToolPage(env,m,url,url.searchParams.get('saved')==='1'?'Գործողությունը պահպանվել է։':''):login(view==='compose'||view==='report'||view==='moderation'||view==='spaces'||view==='subscription'||view==='subscriptions'?'Մուտք գործեք և բացեք համապատասխան գործիքը համայնքից։':'',200,view==='subscription'?positive(url.searchParams.get('space')):null);
     }
     if(req.method!=='POST')return raw('Method not allowed',405);
     const origin=req.headers.get('Origin'), site=req.headers.get('Sec-Fetch-Site');
@@ -220,6 +227,10 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       ]);
       if(writes[1]?.meta.changes!==1)return login('Մուտքի տվյալները սխալ են կամ հաշիվը հասանելի չէ։',401);
       const subscriptionSpace=positive(f.get('subscriptionSpace'));
+      if(f.get('liveReturn')==='1'&&m.state==='active'){
+        const liveSpace=positive(f.get('liveSpace')),liveTopic=liveSpace?positive(f.get('liveTopic')):null;
+        return redirect('/'+(liveSpace?'?space='+liveSpace+(liveTopic?'&topic='+liveTopic:''):''),token);
+      }
       return redirect(subscriptionSpace&&m.state==='active'?path+'?view=subscription&space='+subscriptionSpace:path,token);
     }
     if(action==='recover'){
@@ -275,4 +286,39 @@ export async function memberAdminAction(env:Env,f:URLSearchParams):Promise<strin
   ]);
   if(r[0]?.meta.changes!==1)throw new MemberAdminError('Account changed or not found');
   return '/yo-admin?panel=members&state='+next;
+}
+
+
+const LIVE_NONCE='__Host-yo_member_live_csrf';
+export async function yoMemberContext(req:Request,env:Env):Promise<Response>{
+  const json=(value:unknown,status=200,extra:Record<string,string>={})=>new Response(JSON.stringify(value),{status,headers:{...baseHeaders,'Content-Type':'application/json; charset=utf-8','Vary':'Cookie',...extra}});
+  const secret=env.ADMIN_JWT_SECRET??env.JWT_SECRET,url=new URL(req.url);
+  if(url.protocol!=='https:'||!env.YO_ADMIN_PASSWORD||env.YO_ADMIN_PASSWORD.length<16||!secret||secret.length<32)return json({error:'Unavailable'},404);
+  const origin=req.headers.get('Origin'),site=req.headers.get('Sec-Fetch-Site');
+  if((origin&&origin!==url.origin)||(req.method==='POST'&&origin!==url.origin)||site==='cross-site'||site==='same-site')return json({error:'Forbidden'},403);
+  try{
+    if(req.method!=='GET'&&req.method!=='POST')return json({error:'Method not allowed'},405);
+    const member=await current(req,env);
+    if(!member)return json({error:'Authentication required'},401);
+    if(member.state!=='active')return json({error:'Approval required',pending:true},403);
+    if(req.method==='GET'){
+      const space=positive(url.searchParams.get('space')),rawTopic=url.searchParams.get('topic'),topic=positive(rawTopic);
+      const existing=cookie(req,LIVE_NONCE),nonce=/^[a-f0-9]{32}$/.test(existing)?existing:random(16);
+      if(url.searchParams.get('space')===null&&rawTopic===null){
+        const limit=await env.DB.prepare('SELECT member_space_limit n FROM yo_governance_settings WHERE id=1').first<{n:number}>();
+        return json({handle:member.handle,csrf:nonce,categories:(await categories(env)).filter(c=>c.enabled===1),spaceLimit:limit?.n??0},200,{'Set-Cookie':setCookie(LIVE_NONCE,nonce,600)});
+      }
+      if(!space||(rawTopic!==null&&!topic))return json({error:'Invalid context'},400);
+      const state=await memberCommunityState(env,member.uid,space,topic);
+      return json({handle:member.handle,csrf:nonce,...state,categories:state.owner?(await categories(env)).filter(c=>c.enabled===1):[]},200,{'Set-Cookie':setCookie(LIVE_NONCE,nonce,600)});
+    }
+    const f=await readForm(req);
+    if(!f)return json({error:'Invalid request'},400);
+    const nonce=cookie(req,LIVE_NONCE);
+    if(!/^[a-f0-9]{32}$/.test(nonce)||!equal(nonce,f.get('csrf')??''))return json({error:'Refresh required'},403);
+    const action=f.get('action'),bucket=action==='publish'?'post':action==='subscription'?'subscription':action==='requestSpace'?'space-governance':action==='report'?'report':'live-interaction';
+    if(!await throttle(env,secret,bucket,String(member.uid),900,action==='publish'?8:action==='subscription'?40:action==='requestSpace'?12:action==='report'?10:100))return json({error:'Try again later'},429);
+    if(action==='requestSpace'){await requestSpace(env,member.uid,f);return json({ok:true,pending:true});}
+    return json(await memberInteraction(env,member.uid,f));
+  }catch(e){return json({error:'Operation unavailable'},e instanceof ModerationError?403:e instanceof GovernanceError?e.status:503);}
 }

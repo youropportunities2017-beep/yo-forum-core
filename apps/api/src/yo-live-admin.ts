@@ -28,8 +28,8 @@ export async function liveAdminAction(env:Env,uid:number,f:URLSearchParams):Prom
   const content=new YoContent(env.DB,{uid,gid:1,banned:false});
   if(action==='publish'){
     if(s.kind==='topic_chat'&&topic===null)throw new YoWriteError(400,'Topic required');
-    const body=text(f.get('body'),10000);
-    const r=await env.DB.prepare(visible+"INSERT INTO yo_messages(space_id,space_kind,topic_id,author_uid,body,created_at,status) SELECT s.id,s.kind,?,?,?,?,'published' FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND ((s.kind IN ('chat','channel') AND ? IS NULL) OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id))) AND "+adminAllowed).bind(topic,uid,body,now(),space,topic,topic,uid).run();
+    const body=text(f.get('body'),10000),reply=f.get('reply')?id(f.get('reply')):null;
+    const r=await env.DB.prepare(visible+"INSERT INTO yo_messages(space_id,space_kind,topic_id,author_uid,body,created_at,reply_to,status) SELECT s.id,s.kind,?,?,?,?,?,'published' FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND ((s.kind IN ('chat','channel') AND ? IS NULL) OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id))) AND (? IS NULL OR (s.kind<>'channel' AND EXISTS(SELECT 1 FROM yo_messages parent JOIN bbs_user pu ON pu.uid=parent.author_uid LEFT JOIN yo_member_accounts pa ON pa.uid=pu.uid WHERE parent.id=? AND parent.space_id=s.id AND parent.topic_id IS ? AND parent.status='published' AND pu.ban_scope=0 AND (pu.gid=1 OR (pu.gid=6 AND pa.state='active'))))) AND "+adminAllowed).bind(topic,uid,body,now(),reply,space,topic,topic,reply,reply,topic,uid).run();
     if(r.meta.changes!==1)throw new YoWriteError(409,'Unavailable');
     return dest;
   }

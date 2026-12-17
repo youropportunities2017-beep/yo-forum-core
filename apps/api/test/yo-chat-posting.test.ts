@@ -7,6 +7,7 @@ import { composePanel, submitMessage, submitReport, moderateAction, ModerationEr
 import { memberSpaceLists, memberSpacesPanel, requestSpace, reviewSpaceRequest } from '../src/yo-ownership';
 import { assignCategory, categories, categoryAdminAction, changeSubscription, subscriptionPanel, subscriptionsPanel } from '../src/yo-directory';
 import { mediaPlaceholder } from '../src/yo-media-placeholder';
+import { memberCommunityState,memberInteraction } from '../src/yo-interactions';
 import { liveAdminAction } from '../src/yo-live-admin';
 import { YoWrite, YoWriteError } from '../src/yo-write';
 import { yoRead } from '../src/yo-read';
@@ -15,7 +16,7 @@ type Binding = string | number | null;
 function fixture() {
   const db = new DatabaseSync(':memory:');
   db.exec("PRAGMA foreign_keys=ON; CREATE TABLE bbs_user(uid INTEGER PRIMARY KEY,gid INTEGER,ban_scope INTEGER DEFAULT 0,username TEXT,email TEXT); INSERT INTO bbs_user VALUES(1,1,0,'YOAdmin','yo-admin@local.invalid'),(2,6,0,'member2',''),(3,6,0,'member3',''),(4,6,0,'pending',''),(5,6,1,'banned','')");
-  for (const migration of ['1000_yo_community','1001_yo_members','1002_yo_moderation','1003_yo_governance','1004_yo_community_controls','1005_yo_categories_subscriptions']) {
+  for (const migration of ['1000_yo_community','1001_yo_members','1002_yo_moderation','1003_yo_governance','1004_yo_community_controls','1005_yo_categories_subscriptions','1006_yo_chat_interactions']) {
     db.exec(readFileSync(new URL('../migrations/'+migration+'.sql', import.meta.url),'utf8'));
   }
   for (const uid of [2,3,4,5]) {
@@ -290,5 +291,111 @@ it('live admin can set category, edit and hide a community, and manage visible t
     await action('hideCommunity',1);
     assert.equal(db.prepare('SELECT visibility FROM yo_spaces WHERE id=1').get()?.visibility,'private');
     await assert.rejects(action('publish',1,{body:'Hidden'}),YoWriteError);
+  }finally{db.close();}
+});
+
+it('live member control uses real joining, visibility and authorization; channels remain reviewed',async()=>{
+  const {db,env}=fixture();
+  const act=(uid:number,space:number,action:string,fields:Record<string,string>={})=>memberInteraction(env,uid,new URLSearchParams({space:String(space),action,...fields}));
+  try{
+    assert.equal((await memberCommunityState(env,3,1,null)).canWrite,false);
+    assert.equal((await memberCommunityState(env,2,1,null)).owner,true);
+    await assert.rejects(act(4,1,'subscription',{operation:'join'}));
+    await assert.rejects(act(3,4,'subscription',{operation:'join'}));
+    await assert.rejects(act(3,2,'publish',{topic:'3',body:'Hidden topic'}));
+    await act(3,1,'subscription',{operation:'join'});
+    assert.equal((await memberCommunityState(env,3,1,null)).canWrite,true);
+    const sent=await act(3,1,'publish',{body:'Hello'});
+    assert.equal('published' in sent&&sent.published,true);
+    await act(3,1,'subscription',{operation:'leave'});
+    await assert.rejects(act(3,1,'publish',{body:'No longer joined'}));
+    await act(2,3,'publish',{body:'Channel draft'});
+    assert.equal(db.prepare("SELECT status FROM yo_messages WHERE space_id=3").get()?.status,'draft');
+    await act(3,3,'subscription',{operation:'join'});
+    await assert.rejects(act(3,3,'publish',{body:'Unauthorized'}));
+  }finally{db.close();}
+});
+
+it('supports scoped replies, own edits/removal and moderator actions without hidden content leakage',async()=>{
+  const {db,env,post}=fixture();
+  const act=(uid:number,space:number,action:string,fields:Record<string,string>={})=>memberInteraction(env,uid,new URLSearchParams({space:String(space),action,...fields}));
+  try{
+    await act(3,1,'subscription',{operation:'join'});
+    await post(2,1,undefined,'First message');
+    await act(3,1,'publish',{body:'Reply message',reply:'1'});
+    await act(3,2,'subscription',{operation:'join'});
+    await assert.rejects(act(3,2,'publish',{topic:'1',body:'Cross-topic reply',reply:'1'}));
+    await assert.rejects(act(3,1,'editOwn',{message:'1',body:'forged'}));
+    await act(3,1,'editOwn',{message:'2',body:'Edited reply'});
+    assert.equal(db.prepare('SELECT edited_at IS NOT NULL AS edited FROM yo_messages WHERE id=2').get()?.edited,1);
+    let res=await yoRead(new Request('https://example.invalid/api/yo/spaces/1/messages?message=2'),env);
+    let data=await res.json() as {items:{body:string;reply_to:number|null;reply_excerpt:string|null}[]};
+    assert.equal(data.items[0]?.reply_to,1);
+    assert.equal(data.items[0]?.reply_excerpt,'First message');
+    await assert.rejects(act(3,1,'moderatorHide',{message:'1'}));
+    await act(2,1,'hideOwn',{message:'1'});
+    res=await yoRead(new Request('https://example.invalid/api/yo/spaces/1/messages?message=2'),env);
+    data=await res.json() as typeof data;
+    assert.equal(data.items[0]?.reply_to,null);assert.equal(data.items[0]?.reply_excerpt,null);
+    await assert.rejects(act(3,1,'publish',{body:'Hidden reply',reply:'1'}));
+    await act(3,1,'subscription',{operation:'leave'});
+    await assert.rejects(act(3,1,'editOwn',{message:'2',body:'Cannot edit after leaving'}));
+    await act(3,1,'hideOwn',{message:'2'});
+    assert.equal(db.prepare('SELECT status FROM yo_messages WHERE id=2').get()?.status,'hidden');
+    await act(3,1,'subscription',{operation:'join'});
+    await act(3,1,'publish',{body:'Moderation target'});
+    await act(2,1,'moderatorHide',{message:'3'});
+    assert.equal(db.prepare('SELECT status FROM yo_messages WHERE id=3').get()?.status,'hidden');
+  }finally{db.close();}
+});
+
+it('reactions are anonymous counts, one per active account and scoped to joined space',async()=>{
+  const {db,env,post}=fixture();
+  const act=(uid:number,space:number,action:string,fields:Record<string,string>={})=>memberInteraction(env,uid,new URLSearchParams({space:String(space),action,...fields}));
+  const count=async()=>{const response=await yoRead(new Request('https://example.invalid/api/yo/spaces/1/messages'),env);const data=await response.json() as {items:{likes:number;hearts:number}[]};return data.items[0]!};
+  try{
+    await post(2,1);
+    await assert.rejects(act(3,1,'reaction',{message:'1',reaction:'like'}));
+    await act(3,1,'subscription',{operation:'join'});
+    await act(3,1,'reaction',{message:'1',reaction:'like'});
+    await act(3,1,'reaction',{message:'1',reaction:'like'});
+    assert.equal((await count()).likes,1);
+    await act(3,1,'reaction',{message:'1',reaction:'heart'});
+    assert.equal((await count()).likes,0);assert.equal((await count()).hearts,1);
+    await act(3,1,'reaction',{message:'1',reaction:'none'});
+    assert.equal((await count()).hearts,0);
+    await assert.rejects(act(3,1,'reaction',{message:'1',reaction:'bad'}));
+    await act(3,1,'reaction',{message:'1',reaction:'heart'});
+    db.exec("UPDATE yo_member_accounts SET state='suspended' WHERE uid=3");
+    assert.equal((await count()).hearts,0);
+  }finally{db.close();}
+});
+
+it('message search, exact links, pinned and link filters never reveal private messages',async()=>{
+  const {db,env,post}=fixture();
+  const read=async(q:string)=>{const r=await yoRead(new Request('https://example.invalid/api/yo/spaces/1/messages?'+q),env);return (await r.json() as {items:{id:number}[]}).items.map(x=>x.id)};
+  try{
+    await post(2,1,undefined,'Needle');
+    await post(2,1,undefined,'Link https://example.invalid/123');
+    await post(2,1,undefined,'Private needle');
+    db.exec("UPDATE yo_messages SET pinned=1 WHERE id=1;UPDATE yo_messages SET status='hidden' WHERE id=3");
+    assert.deepEqual(await read('q=needle'),[1]);
+    assert.deepEqual(await read('mode=pinned'),[1]);
+    assert.deepEqual(await read('mode=links'),[2]);
+    assert.deepEqual(await read('message=2'),[2]);
+    assert.deepEqual(await read('message=3'),[]);
+    assert.deepEqual(await read('q=%25'),[]);
+  }finally{db.close();}
+});
+
+it('public category directory includes enabled empty categories, counts only public communities and excludes disabled categories',async()=>{
+  const {db,env}=fixture();
+  try{
+    db.exec("UPDATE yo_spaces SET category_id=1 WHERE id IN (1,4,5); UPDATE yo_categories SET enabled=0 WHERE id=12");
+    const r=await yoRead(new Request('https://example.invalid/api/yo/spaces'),env);
+    const d=await r.json() as {categories:{id:number;community_count:number}[]};
+    assert.equal(d.categories.length,11);
+    assert.equal(d.categories.find(c=>c.id===1)?.community_count,1);
+    assert.equal(d.categories.find(c=>c.id===2)?.community_count,0);
   }finally{db.close();}
 });
