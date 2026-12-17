@@ -7,6 +7,7 @@ import { cors } from 'hono/cors';
 import { AVAILABLE_LOCALES, DEFAULT_LOCALE, localizedSetting, siteDescriptionOf, siteTitleOf } from '@freeidx/shared';
 import type { Env } from './types/env';
 import { yoSetup } from './yo-setup';
+import { yoAdmin } from './yo-admin';
 import { D1b } from './core/db';
 import { Cache } from './core/cache';
 import { edgeCache, setSwrDispatcher, shellCache } from './core/cache/edge';
@@ -502,7 +503,8 @@ function withOptionalStorage(env: Env): Env {
 export default {
   fetch(request: Request, env: Env, _ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
-    if (path === '/yo-setup') return yoSetup(request, env);
+    if (path === '/yo-admin') return yoAdmin(request, env);
+    if (path === '/yo-setup') return env.YO_ADMIN_PASSWORD ? new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } }) : yoSetup(request, env);
     // Public static demo only. No database, authentication or upstream API access.
     if ((path === '/' || path === '/yo-community-demo.html') && request.method === 'GET') {
       return env.ASSETS.fetch(new Request(new URL('/yo-community-demo.html', request.url))).then((asset) => {
@@ -524,3 +526,4 @@ export default {
 };
 
 export { app };
+
