@@ -1,5 +1,19 @@
 import type { Env } from './types/env';
 
+type AdminProfileRow = {
+  registrationOpen:number;
+  postingOpen:number;
+  pendingMembers:number;
+  activeMembers:number;
+  pendingPosts:number;
+  openReports:number;
+  pendingSpaceRequests:number;
+  pendingTopicRequests:number;
+  publicSpaces:number;
+  privateSpaces:number;
+  draftSpaces:number;
+};
+
 // Internal counters; this query also verifies the dedicated administrator account.
 export async function adminProfileSummary(env:Env,uid:number){
   const row=await env.DB.prepare(`SELECT registration_open AS registrationOpen, posting_open AS postingOpen,
@@ -12,7 +26,7 @@ export async function adminProfileSummary(env:Env,uid:number){
     (SELECT COUNT(*) FROM yo_spaces WHERE status='published' AND visibility='public') publicSpaces,
     (SELECT COUNT(*) FROM yo_spaces WHERE status='published' AND visibility='private') privateSpaces,
     (SELECT COUNT(*) FROM yo_spaces WHERE status='draft') draftSpaces
-    FROM yo_member_settings WHERE id=1 AND EXISTS(SELECT 1 FROM bbs_user WHERE uid=? AND gid=1 AND ban_scope=0 AND username='YOAdmin' AND email='yo-admin@local.invalid')`).bind(uid).first<Record<string,number>>();
+    FROM yo_member_settings WHERE id=1 AND EXISTS(SELECT 1 FROM bbs_user WHERE uid=? AND gid=1 AND ban_scope=0 AND username='YOAdmin' AND email='yo-admin@local.invalid')`).bind(uid).first<AdminProfileRow>();
   if(!row)throw Error('Admin summary unavailable');
   for(const value of Object.values(row))if(!Number.isSafeInteger(value)||value<0)throw Error('Invalid summary');
   return {...row,registrationOpen:row.registrationOpen===1,postingOpen:row.postingOpen===1};
