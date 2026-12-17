@@ -1,3 +1,4 @@
+import { categories,categorySelect,categoryValue,validCategory } from './yo-directory';
 import { mediaPlaceholder } from './yo-media-placeholder';
 import type { Env } from './types/env';
 import { limitSQL, GovernanceError } from './yo-governance';
@@ -15,14 +16,14 @@ function esc(v:unknown){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;'
 function id(v:unknown){const s=String(v??'');if(!/^[1-9][0-9]*$/.test(s)||!Number.isSafeInteger(Number(s)))throw new GovernanceError(400,'Invalid ID');return Number(s)}
 function hidden(k:string,v:unknown){return '<input type="hidden" name="'+esc(k)+'" value="'+esc(v)+'">'}
 function form(path:string,nonce:string,action:string,inner:string,label:string){return '<form method="post" action="'+path+'">'+nonce+hidden('action',action)+inner+'<button>'+label+'</button></form>'}
-type Space={id:number;title:string;kind:keyof typeof kinds;status:string;visibility:string};
-type SpaceRequest={id:number;title:string;description:string;kind:keyof typeof kinds;status:string;handle?:string;space_id:number|null};
+type Space={id:number;title:string;kind:keyof typeof kinds;status:string;visibility:string;category_id?:number|null};
+type SpaceRequest={id:number;title:string;description:string;kind:keyof typeof kinds;status:string;handle?:string;space_id:number|null;category_name?:string|null};
 const kindOptions=Object.entries(kinds).map(([key,label])=>'<option value="'+key+'">'+label+'</option>').join('');
 const ownerCapacity=(uid:string)=>"(SELECT COUNT(*) FROM yo_space_owners so WHERE so.uid="+uid+") < "+limitSQL('member_space_limit');
 export async function requestSpace(env:Env,uid:number,f:URLSearchParams){
-  const actor=id(uid),title=(f.get('title')??'').trim(),description=(f.get('description')??'').trim(),kind=f.get('kind')??'';
+  const actor=id(uid),title=(f.get('title')??'').trim(),description=(f.get('description')??'').trim(),kind=f.get('kind')??'',category=categoryValue(f.get('category'));
   if(!title||[...title].length>120||[...description].length>2000||!Object.prototype.hasOwnProperty.call(kinds,kind))throw new GovernanceError(400,'Invalid application');
-  const result=await env.DB.prepare("INSERT INTO yo_space_requests(requester_uid,title,description,kind,created_at) SELECT ?,?,?,?,? WHERE "+active(String(actor))+" AND (SELECT COUNT(*) FROM yo_space_owners WHERE uid=?) + (SELECT COUNT(*) FROM yo_space_requests WHERE requester_uid=? AND status='pending') < "+limitSQL('member_space_limit')+" AND (SELECT COUNT(*) FROM yo_space_requests WHERE status='pending')<100").bind(actor,title,description,kind,now(),actor,actor).run();
+  const result=await env.DB.prepare("INSERT INTO yo_space_requests(requester_uid,title,description,kind,created_at,category_id) SELECT ?,?,?,?,?,? WHERE "+active(String(actor))+" AND (SELECT COUNT(*) FROM yo_space_owners WHERE uid=?) + (SELECT COUNT(*) FROM yo_space_requests WHERE requester_uid=? AND status='pending') < "+limitSQL('member_space_limit')+" AND (SELECT COUNT(*) FROM yo_space_requests WHERE status='pending')<100 AND "+validCategory).bind(actor,title,description,kind,now(),category,actor,actor,category,category).run();
   if(result.meta.changes!==1)throw new GovernanceError(409,'Limit or pending queue full');
 }
 export async function reviewSpaceRequest(env:Env,adminUid:number,f:URLSearchParams){
@@ -36,7 +37,7 @@ export async function reviewSpaceRequest(env:Env,adminUid:number,f:URLSearchPara
   const valid=guard+" AND "+active('r.requester_uid')+" AND "+ownerCapacity('r.requester_uid');
   const slug="('member-request-'||r.id)";
   const r=await env.DB.batch([
-    env.DB.prepare("INSERT INTO yo_spaces(slug,title,description,kind,status,visibility,created_at) SELECT "+slug+",r.title,r.description,r.kind,'published','public',? FROM yo_space_requests r WHERE "+valid).bind(now(),request),
+    env.DB.prepare("INSERT INTO yo_spaces(slug,title,description,kind,status,visibility,created_at,category_id) SELECT "+slug+",r.title,r.description,r.kind,'published','public',?,(SELECT id FROM yo_categories WHERE id=r.category_id AND enabled=1) FROM yo_space_requests r WHERE "+valid).bind(now(),request),
     env.DB.prepare("INSERT INTO yo_space_owners(space_id,uid,assigned_at) SELECT s.id,r.requester_uid,? FROM yo_space_requests r JOIN yo_spaces s ON s.slug="+slug+" WHERE "+valid).bind(now(),request),
     env.DB.prepare("UPDATE yo_space_requests AS r SET status='approved',space_id=(SELECT s.id FROM yo_spaces s WHERE s.slug="+slug+"),reviewer_uid=?,reviewed_at=? WHERE "+guard+" AND EXISTS(SELECT 1 FROM yo_space_owners o JOIN yo_spaces s ON s.id=o.space_id WHERE s.slug="+slug+" AND o.uid=r.requester_uid)").bind(actor,now(),request),
   ]);
@@ -44,10 +45,10 @@ export async function reviewSpaceRequest(env:Env,adminUid:number,f:URLSearchPara
 }
 export async function spaceRequestPanel(env:Env,nonce:string,url:URL){
   const before=url.searchParams.get('before')?id(url.searchParams.get('before')):Number.MAX_SAFE_INTEGER;
-  const rows=(await env.DB.prepare("SELECT r.id,r.title,r.description,r.kind,r.status,r.space_id,a.handle FROM yo_space_requests r JOIN yo_member_accounts a ON a.uid=r.requester_uid WHERE r.status='pending' AND r.id<? ORDER BY r.id DESC LIMIT 51").bind(before).all<SpaceRequest>()).results;
+  const rows=(await env.DB.prepare("SELECT r.id,r.title,r.description,r.kind,r.status,r.space_id,a.handle,(SELECT name FROM yo_categories WHERE id=r.category_id) category_name FROM yo_space_requests r JOIN yo_member_accounts a ON a.uid=r.requester_uid WHERE r.status='pending' AND r.id<? ORDER BY r.id DESC LIMIT 51").bind(before).all<SpaceRequest>()).results;
   const total=await env.DB.prepare("SELECT COUNT(*) n FROM yo_space_requests WHERE status='pending'").first<{n:number}>();
   return '<h2>Համայնք ստեղծելու հայտեր · '+Number(total?.n??0)+'</h2><p>Հաստատելուց առաջ ստուգիր անվանումը, նկարագրությունը և համայնքի նպատակը։ Հաստատումը կստեղծի հանրային տարածք և անդամին կդարձնի սեփականատեր։</p>'+
-    (rows.length?rows.slice(0,50).map(r=>'<details><summary>'+esc(r.title)+' · '+esc(r.handle)+'</summary><p>'+esc(kinds[r.kind])+'</p><p class="message">'+esc(r.description)+'</p>'+form('/yo-admin',nonce,'reviewSpaceRequest',hidden('request',r.id)+hidden('decision','approve'),'Հաստատել և ստեղծել')+form('/yo-admin',nonce,'reviewSpaceRequest',hidden('request',r.id)+hidden('decision','reject'),'Մերժել հայտը')+'</details>').join(''):'<p>Սպասող հայտեր չկան։</p>')+
+    (rows.length?rows.slice(0,50).map(r=>'<details><summary>'+esc(r.title)+' · '+esc(r.handle)+'</summary><p>'+esc(kinds[r.kind])+(r.category_name?' · '+esc(r.category_name):'')+'</p><p class="message">'+esc(r.description)+'</p>'+form('/yo-admin',nonce,'reviewSpaceRequest',hidden('request',r.id)+hidden('decision','approve'),'Հաստատել և ստեղծել')+form('/yo-admin',nonce,'reviewSpaceRequest',hidden('request',r.id)+hidden('decision','reject'),'Մերժել հայտը')+'</details>').join(''):'<p>Սպասող հայտեր չկան։</p>')+
     (rows.length>50?'<a href="/yo-admin?panel=spaceRequests&amp;before='+rows[49]!.id+'">Ավելի հին հայտեր</a>':'');
 }
 const localCapacity=(space:string)=>"(SELECT COUNT(*) FROM yo_space_roles r WHERE r.space_id="+space+" AND r.can_moderate=1)<"+limitSQL('community_moderator_limit');
@@ -96,16 +97,17 @@ export async function memberSpaceLists(env:Env,uid:number){
 }
 export async function memberSpacesPanel(env:Env,uid:number,nonce:string){
   const actor=id(uid),t=now();
+  const categoryRows=await categories(env);
   const requests=(await env.DB.prepare("SELECT id,title,kind,description,status,space_id FROM yo_space_requests WHERE requester_uid=? ORDER BY id DESC LIMIT 50").bind(actor).all<SpaceRequest>()).results;
-  const owned=(await env.DB.prepare("SELECT s.id,s.title,s.kind,s.status,s.visibility FROM yo_spaces s JOIN yo_space_owners o ON o.space_id=s.id WHERE o.uid=? ORDER BY s.id DESC LIMIT 100").bind(actor).all<Space>()).results;
+  const owned=(await env.DB.prepare("SELECT s.id,s.title,s.kind,s.status,s.visibility,s.category_id FROM yo_spaces s JOIN yo_space_owners o ON o.space_id=s.id WHERE o.uid=? ORDER BY s.id DESC LIMIT 100").bind(actor).all<Space>()).results;
   const inbox=(await env.DB.prepare("SELECT i.id,s.title FROM yo_role_invites i JOIN yo_spaces s ON s.id=i.space_id WHERE i.invitee_uid=? AND i.state='pending' AND i.expires_at>? AND "+active('i.inviter_uid')+" AND "+ownerGrant('i.space_id','i.inviter_uid')+" ORDER BY i.id DESC LIMIT 50").bind(actor,t).all<{id:number;title:string}>()).results;
   const outbound=(await env.DB.prepare("SELECT i.id,i.space_id,s.title,a.handle FROM yo_role_invites i JOIN yo_spaces s ON s.id=i.space_id JOIN yo_member_accounts a ON a.uid=i.invitee_uid WHERE i.inviter_uid=? AND i.state='pending' AND i.expires_at>? ORDER BY i.id DESC LIMIT 50").bind(actor,t).all<{id:number;space_id:number;title:string;handle:string}>()).results;
   const mods=(await env.DB.prepare("SELECT a.space_id,a.uid,m.handle,s.title FROM yo_owner_appointments a JOIN yo_member_accounts m ON m.uid=a.uid JOIN yo_spaces s ON s.id=a.space_id WHERE a.appointed_by=? AND "+ownerGrant('a.space_id',String(actor))+" ORDER BY a.space_id,a.uid LIMIT 100").bind(actor).all<{space_id:number;uid:number;handle:string;title:string}>()).results;
   const limit=await env.DB.prepare('SELECT member_space_limit n FROM yo_governance_settings WHERE id=1').first<{n:number}>();
   return '<h1>Իմ համայնքները և ալիքները</h1><p>Սահմանաչափ՝ '+Number(limit?.n??0)+'։ Ստեղծումը պահանջում է գլխավոր ադմինի հաստատումը։ Անվան կամ նկարագրության մեջ մի ավելացրու անձնական և կապի տվյալներ։</p>'+
-    form('/yo-member',nonce,'requestSpace','<label>Անվանում<input name="title" required maxlength="120"></label><label>Տեսակ<select name="kind">'+kindOptions+'</select></label><label>Նկարագրություն<textarea name="description" rows="5" maxlength="2000"></textarea></label>'+mediaPlaceholder('community-photo'),'Ուղարկել ստեղծման հայտը')+
+    form('/yo-member',nonce,'requestSpace','<label>Անվանում<input name="title" required maxlength="120"></label><label>Տեսակ<select name="kind">'+kindOptions+'</select></label>'+categorySelect(categoryRows)+'<label>Նկարագրություն<textarea name="description" rows="5" maxlength="2000"></textarea></label>'+mediaPlaceholder('community-photo'),'Ուղարկել ստեղծման հայտը')+
     '<h2>Իմ հայտերը</h2>'+(requests.length?requests.map(r=>'<p>'+esc(r.title)+' · '+esc(kinds[r.kind])+' · '+esc(states[r.status])+'</p>').join(''):'<p>Հայտեր չկան։</p>')+
-    (owned.some(s=>s.status!=='archived')?'<h2>Իմ համայնքների գլխավոր նկարները</h2>'+owned.filter(s=>s.status!=='archived').map(s=>'<details><summary>'+esc(s.title)+'</summary>'+mediaPlaceholder('community-photo')+'</details>').join(''):'')+
+    (owned.some(s=>s.status!=='archived')?'<h2>Իմ համայնքների կարգավորումները</h2>'+owned.filter(s=>s.status!=='archived').map(s=>'<details><summary>'+esc(s.title)+'</summary>'+form('/yo-member',nonce,'setOwnCategory',hidden('space',s.id)+categorySelect(categoryRows,s.category_id??null),'Պահպանել կատեգորիան')+mediaPlaceholder('community-photo')+'</details>').join(''):'')+
     '<h2>Համայնքային մոդերատորների հրավերներ</h2><p>Հրավերը միայն տվյալ համայնքի համար է։ Նշված անդամը պետք է ընդունի այն իր էջից։</p>'+
     (owned.filter(s=>s.status!=='archived').length?form('/yo-member',nonce,'inviteLocalModerator','<label>Իմ համայնքը<select name="space">'+owned.filter(s=>s.status!=='archived').map(s=>'<option value="'+s.id+'">'+esc(s.title)+'</option>').join('')+'</select></label><label>Անդամի օգտանունը<input name="handle" required maxlength="24"></label>','Հրավիրել մոդերատոր'):'')+
     '<h3>Ինձ ուղարկված հրավերները</h3>'+(inbox.length?inbox.map(i=>'<details><summary>'+esc(i.title)+'</summary>'+form('/yo-member',nonce,'respondLocalInvite',hidden('invite',i.id)+hidden('decision','accept'),'Ընդունել')+form('/yo-member',nonce,'respondLocalInvite',hidden('invite',i.id)+hidden('decision','decline'),'Մերժել')+'</details>').join(''):'<p>Հրավերներ չկան։</p>')+

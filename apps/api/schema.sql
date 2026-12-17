@@ -11,9 +11,9 @@
 --   pnpm --filter @freeidx/api db:apply && pnpm --filter @freeidx/api db:schema:dump
 -- 并把 migrations/ 与 schema.sql 一起提交。
 --
--- 对象统计：51 表 / 92 索引
+-- 对象统计：53 表 / 94 索引
 
--- ===== 表（51）=====
+-- ===== 表（53）=====
 CREATE TABLE bbs_ad_slot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position TEXT NOT NULL DEFAULT '',
@@ -466,6 +466,13 @@ CREATE TABLE bbs_vip_plan (
   gid INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE yo_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 80),
+  name_key TEXT NOT NULL UNIQUE CHECK(length(name_key)>0),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+);
+
 CREATE TABLE yo_global_moderators (
   uid INTEGER PRIMARY KEY REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
   assigned_by INTEGER REFERENCES bbs_user(uid) ON DELETE SET NULL,
@@ -579,7 +586,8 @@ CREATE TABLE yo_space_requests (
   space_id INTEGER REFERENCES yo_spaces(id) ON DELETE SET NULL,
   created_at INTEGER NOT NULL,
   reviewed_at INTEGER,
-  reviewer_uid INTEGER REFERENCES bbs_user(uid) ON DELETE SET NULL
+  reviewer_uid INTEGER REFERENCES bbs_user(uid) ON DELETE SET NULL,
+  category_id INTEGER REFERENCES yo_categories(id) ON DELETE SET NULL
 );
 
 CREATE TABLE yo_space_roles (
@@ -600,7 +608,15 @@ CREATE TABLE yo_spaces (
   visibility TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('public','private')),
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
+  category_id INTEGER REFERENCES yo_categories(id) ON DELETE SET NULL,
   UNIQUE(id, kind)
+);
+
+CREATE TABLE yo_subscriptions (
+  space_id INTEGER NOT NULL REFERENCES yo_spaces(id) ON DELETE CASCADE,
+  uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(space_id,uid)
 );
 
 CREATE TABLE yo_topics (
@@ -620,7 +636,7 @@ CREATE TABLE yo_topics (
   FOREIGN KEY(space_id, parent_id, parent_depth) REFERENCES yo_topics(space_id, id, depth)
 );
 
--- ===== 索引（92）=====
+-- ===== 索引（94）=====
 CREATE INDEX bbs_ad_slot_position ON bbs_ad_slot (position, enabled, sort);
 
 CREATE INDEX bbs_announcement_isshow ON bbs_announcement (isshow, aid);
@@ -801,6 +817,10 @@ CREATE INDEX yo_space_requests_state_idx ON yo_space_requests(status,id);
 
 CREATE INDEX yo_space_requests_user_idx ON yo_space_requests(requester_uid,status,id);
 
+CREATE INDEX yo_spaces_category_idx ON yo_spaces(category_id);
+
 CREATE INDEX yo_spaces_public_idx ON yo_spaces(visibility, status, sort_order, id);
+
+CREATE INDEX yo_subscriptions_uid_idx ON yo_subscriptions(uid,space_id);
 
 CREATE INDEX yo_topics_space_idx ON yo_topics(space_id, parent_id, status, sort_order, id);

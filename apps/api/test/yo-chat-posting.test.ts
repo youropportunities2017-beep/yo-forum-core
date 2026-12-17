@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Env } from '../src/types/env';
 import { composePanel, submitMessage, submitReport, moderateAction, ModerationError } from '../src/yo-moderation';
-import { memberSpaceLists, memberSpacesPanel } from '../src/yo-ownership';
+import { memberSpaceLists, memberSpacesPanel, requestSpace, reviewSpaceRequest } from '../src/yo-ownership';
+import { assignCategory, categories, categoryAdminAction, changeSubscription, subscriptionPanel, subscriptionsPanel } from '../src/yo-directory';
 import { mediaPlaceholder } from '../src/yo-media-placeholder';
 import { YoWrite } from '../src/yo-write';
 import { yoRead } from '../src/yo-read';
@@ -13,7 +14,7 @@ type Binding = string | number | null;
 function fixture() {
   const db = new DatabaseSync(':memory:');
   db.exec("PRAGMA foreign_keys=ON; CREATE TABLE bbs_user(uid INTEGER PRIMARY KEY,gid INTEGER,ban_scope INTEGER DEFAULT 0,username TEXT,email TEXT); INSERT INTO bbs_user VALUES(1,1,0,'YOAdmin','yo-admin@local.invalid'),(2,6,0,'member2',''),(3,6,0,'member3',''),(4,6,0,'pending',''),(5,6,1,'banned','')");
-  for (const migration of ['1000_yo_community','1001_yo_members','1002_yo_moderation','1003_yo_governance','1004_yo_community_controls']) {
+  for (const migration of ['1000_yo_community','1001_yo_members','1002_yo_moderation','1003_yo_governance','1004_yo_community_controls','1005_yo_categories_subscriptions']) {
     db.exec(readFileSync(new URL('../migrations/'+migration+'.sql', import.meta.url),'utf8'));
   }
   for (const uid of [2,3,4,5]) {
@@ -137,5 +138,78 @@ it('reserves community photos for owners and global moderators, not local modera
     db.exec('INSERT INTO yo_global_moderators(uid,assigned_by,assigned_at) VALUES(3,1,0)');
     const global=await memberSpaceLists(env,3);
     assert.match(global,/Ավելացնել գլխավոր նկար/);
+  }finally{db.close();}
+});
+
+it('category management is admin-only, while owners can assign existing categories only to their own spaces',async()=>{
+  const {db,env}=fixture();
+  try{
+    const initial=await categories(env);
+    assert.equal(initial.length,12);
+    await assert.rejects(categoryAdminAction(env,2,new URLSearchParams({action:'addCategory',name:'Test'})));
+    await categoryAdminAction(env,1,new URLSearchParams({action:'addCategory',name:'Test'}));
+    const category=(await categories(env)).find(c=>c.name==='Test')!;
+    const f=new URLSearchParams({space:'1',category:String(category.id)});
+    await assert.rejects(assignCategory(env,3,false,f));
+    await assignCategory(env,2,false,f);
+    assert.equal(db.prepare('SELECT category_id FROM yo_spaces WHERE id=1').get()?.category_id,category.id);
+    await categoryAdminAction(env,1,new URLSearchParams({action:'renameCategory',category:String(category.id),name:'Renamed'}));
+    let response=await yoRead(new Request('https://example.invalid/api/yo/spaces'),env);
+    let data=await response.json() as {items:{id:number;category_name:string|null}[]};
+    assert.equal(data.items.find(s=>s.id===1)?.category_name,'Renamed');
+    await categoryAdminAction(env,1,new URLSearchParams({action:'toggleCategory',category:String(category.id),enabled:'0'}));
+    await assert.rejects(assignCategory(env,2,false,f));
+    response=await yoRead(new Request('https://example.invalid/api/yo/spaces'),env);
+    data=await response.json() as typeof data;
+    assert.equal(data.items.find(s=>s.id===1)?.category_name,null);
+    assert.equal(db.prepare('SELECT category_id FROM yo_spaces WHERE id=1').get()?.category_id,category.id);
+  }finally{db.close();}
+});
+
+it('carries selected categories from admin creation and approved member requests',async()=>{
+  const {db,env}=fixture();
+  try{
+    const admin=new YoWrite(env.DB,{uid:1,gid:1,banned:false});
+    const created=await admin.createSpace({slug:'cat-test',title:'Admin category',kind:'chat',categoryId:2});
+    assert.equal(db.prepare('SELECT category_id FROM yo_spaces WHERE id=?').get(created)?.category_id,2);
+    await requestSpace(env,3,new URLSearchParams({title:'Requested',kind:'chat',category:'3'}));
+    await reviewSpaceRequest(env,1,new URLSearchParams({request:'1',decision:'approve'}));
+    assert.equal(db.prepare("SELECT category_id FROM yo_spaces WHERE slug='member-request-1'").get()?.category_id,3);
+    await assert.rejects(requestSpace(env,3,new URLSearchParams({title:'Invalid',kind:'chat',category:'99999'})));
+  }finally{db.close();}
+});
+
+it('counts only actual unique active subscriptions and does not expose member identities',async()=>{
+  const {db,env}=fixture();
+  try{
+    const action=(space:number,operation:string)=>new URLSearchParams({space:String(space),operation});
+    const count=async()=>{
+      const response=await yoRead(new Request('https://example.invalid/api/yo/spaces'),env);
+      assert.equal(response.status,200);
+      const body=await response.json() as {items:{id:number;subscriber_count:number}[]};
+      assert.equal(body.items.some(s=>s.id===4),false);
+      return body.items.find(s=>s.id===1)?.subscriber_count;
+    };
+    assert.equal(await count(),0);
+    await changeSubscription(env,2,action(1,'join'));
+    await changeSubscription(env,2,action(1,'join'));
+    await changeSubscription(env,3,action(1,'join'));
+    assert.equal(await count(),2);
+    await assert.rejects(changeSubscription(env,4,action(1,'join')));
+    await assert.rejects(changeSubscription(env,5,action(1,'join')));
+    await assert.rejects(changeSubscription(env,2,action(4,'join')));
+    assert.match(await subscriptionPanel(env,2,new URL('https://example.invalid/yo-member?space=1'),''),/Չեղարկել բաժանորդագրությունը/);
+    assert.match(await subscriptionsPanel(env,2,''),/Chat/);
+    await changeSubscription(env,2,action(1,'leave'));
+    await changeSubscription(env,2,action(1,'leave'));
+    assert.equal(await count(),1);
+    db.exec("UPDATE yo_member_accounts SET state='suspended' WHERE uid=3");
+    assert.equal(await count(),0);
+    db.exec("UPDATE yo_member_accounts SET state='active' WHERE uid=3; UPDATE yo_spaces SET visibility='private' WHERE id=1");
+    const list=await subscriptionsPanel(env,3,'');
+    assert.match(list,/Անհասանելի համայնք/);
+    assert.doesNotMatch(list,/Chat/);
+    await changeSubscription(env,3,action(1,'leave'));
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM yo_subscriptions').get()?.n,0);
   }finally{db.close();}
 });

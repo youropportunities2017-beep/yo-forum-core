@@ -1,3 +1,4 @@
+import { subscriberCount } from './yo-directory';
 import type { Env } from './types/env';
 
 // Read-only YO Alpha API. Exposes only public, published spaces and approved publications.
@@ -24,7 +25,7 @@ export async function yoRead(request: Request, env: Env): Promise<Response> {
   const publicSpace = "visibility = 'public' AND status = 'published'";
   try {
     if (path === '/api/yo/spaces') {
-      const rows = await db.prepare("SELECT id, slug, title, description, kind, sort_order FROM yo_spaces WHERE " + publicSpace + " AND id < ? ORDER BY id DESC LIMIT ?").bind(before, limit + 1).all<{ id: number }>();
+      const rows = await db.prepare("SELECT s.id,s.slug,s.title,s.description,s.kind,s.sort_order,c.id category_id,c.name category_name,"+subscriberCount('s.id')+" subscriber_count FROM yo_spaces s LEFT JOIN yo_categories c ON c.id=s.category_id AND c.enabled=1 WHERE s.visibility='public' AND s.status='published' AND s.id < ? ORDER BY s.id DESC LIMIT ?").bind(before, limit + 1).all<{ id: number }>();
       let postingOpen=false;
       try{postingOpen=(await db.prepare('SELECT posting_open FROM yo_member_settings WHERE id=1').first<{posting_open:number}>())?.posting_open===1;}catch{/* Closed by default before migration. */}
       return page(rows.results,limit,{postingOpen});

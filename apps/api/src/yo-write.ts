@@ -1,3 +1,4 @@
+import { validCategory } from './yo-directory';
 import type { Env } from './types/env';
 import { topicCapacity } from './yo-governance';
 import { permits, type Actor, type Space, type SpaceKind } from './yo-permissions';
@@ -27,13 +28,15 @@ export class YoWrite {
     if (!row) throw new YoWriteError(404, 'Space not found');
     return row;
   }
-  async createSpace(input: { slug: string; title: string; description?: string; kind: SpaceKind }): Promise<number> {
+  async createSpace(input: { slug: string; title: string; description?: string; kind: SpaceKind; categoryId?: number|null }): Promise<number> {
     requirePermission(permits('createSpace', this.actor, null));
     if (!['chat', 'topic_chat', 'channel'].includes(input.kind) || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(input.slug)) throw new YoWriteError(400, 'Invalid space');
     const description = input.description ?? '';
     if (typeof description !== 'string' || [...description].length > 2000) throw new YoWriteError(400, 'Invalid description');
-    const row = await this.db.prepare("INSERT INTO yo_spaces (slug,title,description,kind,created_at) VALUES (?,?,?,?,?) RETURNING id").bind(input.slug, clean(input.title,120), description, input.kind, now()).first<{id:number}>();
-    if (!row) throw new YoWriteError(503, 'Write failed');
+    const category=input.categoryId??null;
+    if(category!==null&&!validId(category))throw new YoWriteError(400,'Invalid category');
+    const row = await this.db.prepare('INSERT INTO yo_spaces (slug,title,description,kind,created_at,category_id) SELECT ?,?,?,?,?,? WHERE '+validCategory+' RETURNING id').bind(input.slug, clean(input.title,120), description, input.kind, now(),category,category,category).first<{id:number}>();
+    if (!row) throw new YoWriteError(400, 'Invalid or unavailable category');
     return row.id;
   }
   async createTopic(spaceId: number, title: string, parentId: number | null = null): Promise<number> {

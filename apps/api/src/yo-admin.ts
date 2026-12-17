@@ -1,3 +1,4 @@
+import { categories,categorySelect,categoryValue,categoryAdminPanel,categoryAdminAction,assignCategory } from './yo-directory';
 import { mediaPlaceholder } from './yo-media-placeholder';
 import type { Env } from './types/env';
 import { issueAdminToken, readAdminToken } from './core/auth/admin';
@@ -96,7 +97,7 @@ async function authenticated(req: Request, env: Env, signing: string): Promise<A
   const admin=await account(env);
   return validAdmin(admin) && Number(admin.uid)===token.uid && Number(admin.token_version)===token.tv ? admin : null;
 }
-type SpaceRow = {id:number; title:string; description:string; kind:SpaceKind; status:SpaceStatus; visibility:'public'|'private'};
+type SpaceRow = {id:number; title:string; description:string; kind:SpaceKind; status:SpaceStatus; visibility:'public'|'private'; category_id:number|null};
 type TopicRow = {id:number; title:string; depth:number; parent_id:number|null; status:SpaceStatus};
 type MessageRow = {id:number; author_uid:number|null; body:string; status:'draft'|'published'|'hidden'|'archived'; pinned:number};
 const kindLabels:Record<SpaceKind,string>={chat:'Ընդհանուր չատ',topic_chat:'Թեմատիկ չատ',channel:'Տեղեկատվական ալիք'};
@@ -127,7 +128,8 @@ function older(rows:{id:number}[],base:string,key:string):string {
 async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promise<Response> {
   const n=formNonce();
   const logout=form(n.field,'logout','<button class="secondary">Ելք</button>');
-  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Համայնքային մոդերատորներ</a><a href="/yo-admin?panel=globalModerators">Համահարթակային մոդերատորներ</a><a href="/yo-admin?panel=limits">Սահմանաչափեր</a><a href="/yo-admin?panel=spaceRequests">Համայնք ստեղծելու հայտեր</a><a href="/yo-admin?panel=stats">Վիճակագրություն</a><a href="/">Հանրային նախադիտում</a></nav>';
+  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=categories">Կատեգորիաներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/yo-admin?panel=moderation">Մոդերացիա</a><a href="/yo-admin?panel=roles">Համայնքային մոդերատորներ</a><a href="/yo-admin?panel=globalModerators">Համահարթակային մոդերատորներ</a><a href="/yo-admin?panel=limits">Սահմանաչափեր</a><a href="/yo-admin?panel=spaceRequests">Համայնք ստեղծելու հայտեր</a><a href="/yo-admin?panel=stats">Վիճակագրություն</a><a href="/">Հանրային նախադիտում</a></nav>';
+  if(url.searchParams.get('panel')==='categories')return page(heading+await categoryAdminPanel(env,n.field)+logout,status,n.header);
   if(url.searchParams.get('panel')==='spaceRequests')return page(heading+await spaceRequestPanel(env,n.field,url)+logout,status,n.header);
   if(url.searchParams.get('panel')==='stats')return page(heading+await adminStatsPanel(env)+logout,status,n.header);
   if(url.searchParams.get('panel')==='limits')return page(heading+await governancePanel(env,n.field)+logout,status,n.header);
@@ -136,22 +138,23 @@ async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promi
   if(url.searchParams.get('panel')==='roles')return page(heading+await rolePanel(env,n.field)+logout,status,n.header);
   if(url.searchParams.get('panel')==='info')return page(heading+await infoAdminPanel(env,n.field)+logout,status,n.header);
   if(url.searchParams.get('panel')==='members')return page(heading+await memberAdminPanel(env,n.field,url)+logout,status,n.header);
+  const categoryRows=await categories(env);
   const id=pos(url.searchParams.get('space'));
   const counts=await env.DB.prepare('SELECT COUNT(*) AS n FROM yo_spaces').first<{n:number}>();
   let content='';
   if(!id){
     const before=pos(url.searchParams.get('before'))??Number.MAX_SAFE_INTEGER;
-    const spaces=(await env.DB.prepare('SELECT id,title,description,kind,status,visibility FROM yo_spaces WHERE id<? ORDER BY id DESC LIMIT 51').bind(before).all<SpaceRow>()).results;
+    const spaces=(await env.DB.prepare('SELECT id,title,description,kind,status,visibility,category_id FROM yo_spaces WHERE id<? ORDER BY id DESC LIMIT 51').bind(before).all<SpaceRow>()).results;
     content='<h2>Համայնքի տարածքներ · '+Number(counts?.n??0)+'</h2>'+
-      (spaces.length?spaces.slice(0,50).map(s=>'<a class="item" href="'+spaceLink(s.id)+'"><strong>'+esc(s.title)+'</strong><small>'+esc(kindLabels[s.kind])+' · '+esc(stateLabels[s.status])+' · '+esc(stateLabels[s.visibility])+'</small></a>').join(''):'<p>Դեռ տարածքներ չկան։ Ստեղծեք առաջինը ստորև։</p>')+
+      (spaces.length?spaces.slice(0,50).map(s=>'<a class="item" href="'+spaceLink(s.id)+'"><strong>'+esc(s.title)+'</strong><small>'+esc(kindLabels[s.kind])+' · '+esc(stateLabels[s.status])+' · '+esc(stateLabels[s.visibility])+(categoryRows.some(c=>c.id===s.category_id)?' · '+esc(categoryRows.find(c=>c.id===s.category_id)?.name):'')+'</small></a>').join(''):'<p>Դեռ տարածքներ չկան։ Ստեղծեք առաջինը ստորև։</p>')+
       older(spaces,'/yo-admin','before')+
-      '<details open><summary>+ Նոր տարածք</summary>'+form(n.field,'createSpace','<label>Անվանում<input name="title" required maxlength="120" placeholder="Օրինակ՝ Համայնքի մասին"></label><label>Տեսակ'+select('kind',kinds,kindLabels,'channel')+'</label><label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3"></textarea></label>'+mediaPlaceholder('community-photo')+'<button>Ստեղծել որպես սևագիր</button>')+'</details>';
+      '<details open><summary>+ Նոր տարածք</summary>'+form(n.field,'createSpace','<label>Անվանում<input name="title" required maxlength="120" placeholder="Օրինակ՝ Համայնքի մասին"></label><label>Տեսակ'+select('kind',kinds,kindLabels,'channel')+'</label>'+categorySelect(categoryRows)+'<label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3"></textarea></label>'+mediaPlaceholder('community-photo')+'<button>Ստեղծել որպես սևագիր</button>')+'</details>';
   }else{
-    const s=await env.DB.prepare('SELECT id,title,description,kind,status,visibility FROM yo_spaces WHERE id=?').bind(id).first<SpaceRow>();
+    const s=await env.DB.prepare('SELECT id,title,description,kind,status,visibility,category_id FROM yo_spaces WHERE id=?').bind(id).first<SpaceRow>();
     if(!s)return page(heading+'<p class="error">Տարածքը չի գտնվել։</p>'+logout,404,n.header);
     content='<h2>'+esc(s.title)+'</h2><p>'+esc(kindLabels[s.kind])+' · #'+id+'</p>'+
       '<details><summary>Կարգավորումներ</summary>'+form(n.field,'editSpace','<label>Անվանում<input name="title" required maxlength="120" value="'+esc(s.title)+'"></label><label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3">'+esc(s.description)+'</textarea></label>'+mediaPlaceholder('community-photo')+'<button>Պահպանել</button>',id)+
-      form(n.field,'setSpaceState','<label>Կարգավիճակ'+select('status',states,stateLabels,s.status)+'</label><label>Տեսանելիություն'+select('visibility',privacy,stateLabels,s.visibility)+'</label><button>Թարմացնել կարգավիճակը</button>',id)+'</details>';
+      (s.status!=='archived'?form(n.field,'setSpaceCategory',categorySelect(categoryRows,s.category_id)+'<button>Պահպանել կատեգորիան</button>',id):'')+form(n.field,'setSpaceState','<label>Կարգավիճակ'+select('status',states,stateLabels,s.status)+'</label><label>Տեսանելիություն'+select('visibility',privacy,stateLabels,s.visibility)+'</label><button>Թարմացնել կարգավիճակը</button>',id)+'</details>';
     let topic:number|null=null,topicArchived=false;
     if(s.kind==='topic_chat'){
       const cursor=pos(url.searchParams.get('topicBefore'))??Number.MAX_SAFE_INTEGER;
@@ -181,6 +184,7 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
   const a={uid:Number(admin.uid),gid:Number(admin.gid),banned:false};
   const write=new YoWrite(env.DB,a), content=new YoContent(env.DB,a);
   const action=f.get('action'), status=f.get('status');
+  if(action==='addCategory'||action==='renameCategory'||action==='toggleCategory'){await categoryAdminAction(env,a.uid,f);return '/yo-admin?panel=categories';}
   if(action==='reviewSpaceRequest'){await reviewSpaceRequest(env,a.uid,f);return '/yo-admin?panel=spaceRequests';}
   if(action==='saveLimits'){await saveLimits(env,a.uid,f);return '/yo-admin?panel=limits';}
   if(action==='assignGlobalModerator'||action==='removeGlobalModerator'){await globalModeratorAction(env,a.uid,f);return '/yo-admin?panel=globalModerators';}
@@ -189,7 +193,7 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
   if(action==='editInfo')return infoAdminAction(env,f);
   if(action==='memberRegistration'||action==='memberState')return memberAdminAction(env,f);
   if(action==='createSpace'){
-    const id=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds)});
+    const id=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds),categoryId:categoryValue(f.get('category'))});
     return '/yo-admin?space='+id;
   }
   const id=requiredId(f,'space');
@@ -202,6 +206,7 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
       if(!existing)throw new YoWriteError(404,'Space not found');
       await env.DB.batch([env.DB.prepare('UPDATE yo_spaces SET title=?,description=? WHERE id=?').bind(title,description,id),env.DB.prepare('INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) VALUES (?,?,?,?,?)').bind(id,a.uid,'space:edit',id,stamp())]);break;
     }
+    case 'setSpaceCategory': await assignCategory(env,a.uid,true,f);break;
     case 'setSpaceState': await content.setSpaceState(id,option(status,states),option(f.get('visibility'),privacy));break;
     case 'createTopic': {const parent=f.get('parent')?requiredId(f,'parent'):null;const created=await write.createTopic(id,f.get('title')??'',parent);return '/yo-admin?space='+id+'&topic='+created;}
     case 'setTopicState': await content.setTopicState(id,requiredId(f,'topic'),option(status,states));break;
@@ -252,6 +257,7 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
         return reply('',303,{Location:dest+'&saved=1'});
       }catch(e){
         const returnUrl=new URL('/yo-admin',url);
+        if(['addCategory','renameCategory','toggleCategory'].includes(f.get('action')??''))returnUrl.searchParams.set('panel','categories');
         if(f.get('action')==='reviewSpaceRequest')returnUrl.searchParams.set('panel','spaceRequests');
         if(f.get('action')==='saveLimits')returnUrl.searchParams.set('panel','limits');
         if(['assignGlobalModerator','removeGlobalModerator'].includes(f.get('action')??''))returnUrl.searchParams.set('panel','globalModerators');
