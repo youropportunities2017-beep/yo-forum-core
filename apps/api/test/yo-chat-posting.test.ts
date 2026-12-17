@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Env } from '../src/types/env';
-import { submitMessage, submitReport, moderateAction, ModerationError } from '../src/yo-moderation';
+import { composePanel, submitMessage, submitReport, moderateAction, ModerationError } from '../src/yo-moderation';
+import { memberSpaceLists, memberSpacesPanel } from '../src/yo-ownership';
+import { mediaPlaceholder } from '../src/yo-media-placeholder';
 import { YoWrite } from '../src/yo-write';
 import { yoRead } from '../src/yo-read';
 
@@ -103,5 +105,37 @@ it('admin posts directly only to public chats and visible topics; keeps other ad
     await writer.createMessage(3,'Admin channel');
     await writer.createMessage(4,'Admin private chat');
     assert.deepEqual(states(),['published','published','draft','draft','draft']);
+  }finally{db.close();}
+});
+
+it('exposes disabled media controls only, without file inputs or upload actions',async()=>{
+  const {db,env}=fixture();
+  try{
+    for(const kind of ['attachments','community-photo'] as const){
+      const html=mediaPlaceholder(kind);
+      assert.match(html,/type="button" class="secondary" disabled/);
+      assert.match(html,/Ֆայլերի և նկարների բեռնումը առայժմ չի սպասարկվում/);
+      assert.doesNotMatch(html,/<input|<form|type="file"|name=|multipart/);
+    }
+    const compose=await composePanel(env,new URL('https://example.invalid/yo-member?view=compose&space=1'),'',2);
+    assert.match(compose,/Կցել ֆայլ/);
+    assert.match(compose,/Կցել նկար/);
+    assert.match(compose,/Հրապարակել հաղորդագրությունը/);
+    const ownerCreate=await memberSpacesPanel(env,2,'');
+    assert.match(ownerCreate,/Ավելացնել գլխավոր նկար/);
+  }finally{db.close();}
+});
+
+it('reserves community photos for owners and global moderators, not local moderators alone',async()=>{
+  const {db,env}=fixture();
+  try{
+    db.exec('INSERT INTO yo_space_roles(space_id,uid,can_moderate) VALUES(1,3,1)');
+    const local=await memberSpaceLists(env,3);
+    assert.doesNotMatch(local,/Ավելացնել գլխավոր նկար/);
+    const owner=await memberSpaceLists(env,2);
+    assert.match(owner,/Ավելացնել գլխավոր նկար/);
+    db.exec('INSERT INTO yo_global_moderators(uid,assigned_by,assigned_at) VALUES(3,1,0)');
+    const global=await memberSpaceLists(env,3);
+    assert.match(global,/Ավելացնել գլխավոր նկար/);
   }finally{db.close();}
 });

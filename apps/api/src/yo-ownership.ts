@@ -1,3 +1,4 @@
+import { mediaPlaceholder } from './yo-media-placeholder';
 import type { Env } from './types/env';
 import { limitSQL, GovernanceError } from './yo-governance';
 
@@ -89,9 +90,9 @@ export async function memberSpaceLists(env:Env,uid:number){
   const scoped=(await env.DB.prepare("SELECT s.id,s.title,s.kind,s.status,s.visibility FROM yo_spaces s JOIN yo_space_roles r ON r.space_id=s.id WHERE r.uid=? AND r.can_moderate=1 ORDER BY s.id DESC LIMIT 101").bind(actor).all<Space>()).results;
   const isGlobal=!!await env.DB.prepare('SELECT uid FROM yo_global_moderators WHERE uid=?').bind(actor).first();
   const globalSpaces=isGlobal?(await env.DB.prepare("SELECT id,title,kind,status,visibility FROM yo_spaces ORDER BY id DESC LIMIT 101").all<Space>()).results:[];
-  const link=(s:Space)=>'<p><strong>'+esc(s.title)+'</strong><small>'+esc(kinds[s.kind])+' · '+esc(states[s.status])+'</small><a href="/yo-member?view=moderation&amp;space='+s.id+'">Մոդերացիա</a>'+(s.status==='published'&&s.visibility==='public'?' · <a href="/?space='+s.id+'">Բացել</a>'+(s.kind!=='topic_chat'?' · <a href="/yo-member?view=compose&amp;space='+s.id+'">'+(s.kind==='channel'?'Ուղարկել հրապարակում':'Գրել հաղորդագրություն')+'</a>':''):'')+'</p>';
-  const section=(title:string,rows:Space[])=>'<h3>'+title+'</h3>'+(rows.length?rows.slice(0,100).map(link).join(''):'<p>Դեռ չկան։</p>')+(rows.length>100?'<p>Ցուցադրված են վերջին 100 տարածքները։</p>':'');
-  return '<h2>Իմ համայնքները և ալիքները</h2><a href="/yo-member?view=spaces">Ստեղծել համայնք / կառավարել հայտերը և հրավերները</a>'+section('Սեփականատեր',owned)+section('Իմ մոդերացիայի տարածքները',scoped)+(isGlobal?section('Համահարթակային մոդերատոր · բոլոր տարածքները',globalSpaces):'');
+  const link=(s:Space,canManagePhoto:boolean)=>'<p><strong>'+esc(s.title)+'</strong><small>'+esc(kinds[s.kind])+' · '+esc(states[s.status])+'</small><a href="/yo-member?view=moderation&amp;space='+s.id+'">Մոդերացիա</a>'+(s.status==='published'&&s.visibility==='public'?' · <a href="/?space='+s.id+'">Բացել</a>'+(s.kind!=='topic_chat'?' · <a href="/yo-member?view=compose&amp;space='+s.id+'">'+(s.kind==='channel'?'Ուղարկել հրապարակում':'Գրել հաղորդագրություն')+'</a>':''):'')+'</p>'+(canManagePhoto&&s.status!=='archived'?'<details><summary>Գլխավոր նկար</summary>'+mediaPlaceholder('community-photo')+'</details>':'');
+  const section=(title:string,rows:Space[],canManagePhoto=false)=>'<h3>'+title+'</h3>'+(rows.length?rows.slice(0,100).map(s=>link(s,canManagePhoto)).join(''):'<p>Դեռ չկան։</p>')+(rows.length>100?'<p>Ցուցադրված են վերջին 100 տարածքները։</p>':'');
+  return '<h2>Իմ համայնքները և ալիքները</h2><a href="/yo-member?view=spaces">Ստեղծել համայնք / կառավարել հայտերը և հրավերները</a>'+section('Սեփականատեր',owned,true)+section('Իմ մոդերացիայի տարածքները',scoped)+(isGlobal?section('Համահարթակային մոդերատոր · բոլոր տարածքները',globalSpaces,true):'');
 }
 export async function memberSpacesPanel(env:Env,uid:number,nonce:string){
   const actor=id(uid),t=now();
@@ -102,8 +103,9 @@ export async function memberSpacesPanel(env:Env,uid:number,nonce:string){
   const mods=(await env.DB.prepare("SELECT a.space_id,a.uid,m.handle,s.title FROM yo_owner_appointments a JOIN yo_member_accounts m ON m.uid=a.uid JOIN yo_spaces s ON s.id=a.space_id WHERE a.appointed_by=? AND "+ownerGrant('a.space_id',String(actor))+" ORDER BY a.space_id,a.uid LIMIT 100").bind(actor).all<{space_id:number;uid:number;handle:string;title:string}>()).results;
   const limit=await env.DB.prepare('SELECT member_space_limit n FROM yo_governance_settings WHERE id=1').first<{n:number}>();
   return '<h1>Իմ համայնքները և ալիքները</h1><p>Սահմանաչափ՝ '+Number(limit?.n??0)+'։ Ստեղծումը պահանջում է գլխավոր ադմինի հաստատումը։ Անվան կամ նկարագրության մեջ մի ավելացրու անձնական և կապի տվյալներ։</p>'+
-    form('/yo-member',nonce,'requestSpace','<label>Անվանում<input name="title" required maxlength="120"></label><label>Տեսակ<select name="kind">'+kindOptions+'</select></label><label>Նկարագրություն<textarea name="description" rows="5" maxlength="2000"></textarea></label>','Ուղարկել ստեղծման հայտը')+
+    form('/yo-member',nonce,'requestSpace','<label>Անվանում<input name="title" required maxlength="120"></label><label>Տեսակ<select name="kind">'+kindOptions+'</select></label><label>Նկարագրություն<textarea name="description" rows="5" maxlength="2000"></textarea></label>'+mediaPlaceholder('community-photo'),'Ուղարկել ստեղծման հայտը')+
     '<h2>Իմ հայտերը</h2>'+(requests.length?requests.map(r=>'<p>'+esc(r.title)+' · '+esc(kinds[r.kind])+' · '+esc(states[r.status])+'</p>').join(''):'<p>Հայտեր չկան։</p>')+
+    (owned.some(s=>s.status!=='archived')?'<h2>Իմ համայնքների գլխավոր նկարները</h2>'+owned.filter(s=>s.status!=='archived').map(s=>'<details><summary>'+esc(s.title)+'</summary>'+mediaPlaceholder('community-photo')+'</details>').join(''):'')+
     '<h2>Համայնքային մոդերատորների հրավերներ</h2><p>Հրավերը միայն տվյալ համայնքի համար է։ Նշված անդամը պետք է ընդունի այն իր էջից։</p>'+
     (owned.filter(s=>s.status!=='archived').length?form('/yo-member',nonce,'inviteLocalModerator','<label>Իմ համայնքը<select name="space">'+owned.filter(s=>s.status!=='archived').map(s=>'<option value="'+s.id+'">'+esc(s.title)+'</option>').join('')+'</select></label><label>Անդամի օգտանունը<input name="handle" required maxlength="24"></label>','Հրավիրել մոդերատոր'):'')+
     '<h3>Ինձ ուղարկված հրավերները</h3>'+(inbox.length?inbox.map(i=>'<details><summary>'+esc(i.title)+'</summary>'+form('/yo-member',nonce,'respondLocalInvite',hidden('invite',i.id)+hidden('decision','accept'),'Ընդունել')+form('/yo-member',nonce,'respondLocalInvite',hidden('invite',i.id)+hidden('decision','decline'),'Մերժել')+'</details>').join(''):'<p>Հրավերներ չկան։</p>')+

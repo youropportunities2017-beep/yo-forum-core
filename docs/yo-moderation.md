@@ -11,3 +11,5 @@ Apply migration 1002_yo_moderation.sql before running the preview. It is additiv
 - Login from an anonymous compose/report link takes the user to their account; reopen the discussion/report after login.
 
 - Admin console messages in public chats and fully visible topics are published directly; admin channel messages and non-public content still begin as drafts. No database migration is required for this change. The existing posting switch is not automatically enabled.
+
+- Media placeholders: message composers reserve disabled file and image controls; admin creation/editing and owner/global-moderator management reserve a disabled community-photo control; local moderator roles alone do not expose the photo control. Public community lists and headers display a neutral empty avatar. No upload input, network request, URL attachment, migration or R2 dependency is introduced.

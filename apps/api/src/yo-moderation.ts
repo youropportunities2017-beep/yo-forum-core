@@ -1,3 +1,4 @@
+import { mediaPlaceholder } from './yo-media-placeholder';
 import type { Env } from './types/env';
 import { limitSQL, GovernanceError } from './yo-governance';
 import { channelPublisher, ownerGrant } from './yo-ownership';
@@ -33,7 +34,7 @@ export async function composePanel(env:Env,url:URL,nonce:string,uid:number){
   const s=await composeScope(env,uid,sid,tid);
   if(!s)return '<h1>Քննարկումն անհասանելի է</h1><a href="/">Վերադառնալ համայնք</a>';
   if(!await postingOpen(env))return '<h1>Հրապարակումները դեռ փակ են</h1><a href="/?space='+sid+'">Վերադառնալ քննարկում</a>';
-  return '<h1>Նոր հաղորդագրություն</h1><p>'+esc(s.title)+(s.topic_title?' · '+esc(s.topic_title):'')+'</p><p>'+(s.kind==='channel'?'Հրապարակումը կերևա մոդերացիայից հետո։':'Հաղորդագրությունը կհրապարակվի անմիջապես և կարող է հետագայում մոդերացվել։')+' Մի ավելացրու անձնական կամ կապի տվյալներ։</p><form method="post" action="/yo-member">'+nonce+hidden('action','submitMessage')+hidden('space',sid)+(tid?hidden('topic',tid):'')+'<label>Հաղորդագրություն<textarea name="body" maxlength="2000" rows="6" required></textarea></label><button>'+(s.kind==='channel'?'Ուղարկել հաստատման':'Հրապարակել հաղորդագրությունը')+'</button></form><a href="/?space='+sid+(tid?'&amp;topic='+tid:'')+'">Վերադառնալ քննարկում</a>';
+  return '<h1>Նոր հաղորդագրություն</h1><p>'+esc(s.title)+(s.topic_title?' · '+esc(s.topic_title):'')+'</p><p>'+(s.kind==='channel'?'Հրապարակումը կերևա մոդերացիայից հետո։':'Հաղորդագրությունը կհրապարակվի անմիջապես և կարող է հետագայում մոդերացվել։')+' Մի ավելացրու անձնական կամ կապի տվյալներ։</p><form method="post" action="/yo-member">'+nonce+hidden('action','submitMessage')+hidden('space',sid)+(tid?hidden('topic',tid):'')+'<label>Հաղորդագրություն<textarea name="body" maxlength="2000" rows="6" required></textarea></label>'+mediaPlaceholder('attachments')+'<button>'+(s.kind==='channel'?'Ուղարկել հաստատման':'Հրապարակել հաղորդագրությունը')+'</button></form><a href="/?space='+sid+(tid?'&amp;topic='+tid:'')+'">Վերադառնալ քննարկում</a>';
 }
 export async function submitMessage(env:Env,uid:number,f:URLSearchParams){
   const sid=id(f.get('space')),tid=topicId(f.get('topic')),body=(f.get('body')??'').trim();
