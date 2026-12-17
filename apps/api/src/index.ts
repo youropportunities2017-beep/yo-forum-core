@@ -8,6 +8,7 @@ import { AVAILABLE_LOCALES, DEFAULT_LOCALE, localizedSetting, siteDescriptionOf,
 import type { Env } from './types/env';
 import { yoSetup } from './yo-setup';
 import { yoAdmin } from './yo-admin';
+import { yoMember } from './yo-members';
 import { D1b } from './core/db';
 import { Cache } from './core/cache';
 import { edgeCache, setSwrDispatcher, shellCache } from './core/cache/edge';
@@ -504,8 +505,9 @@ export default {
   fetch(request: Request, env: Env, _ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
     if (path === '/yo-admin') return yoAdmin(request, env);
+    if (path === '/yo-member') return yoMember(request, env);
     if (path === '/yo-setup') return env.YO_ADMIN_PASSWORD ? new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } }) : yoSetup(request, env);
-    // Public static demo only. No database, authentication or upstream API access.
+    // Public static demo only; member authentication is isolated to /yo-member.
     if ((path === '/' || path === '/yo-community-demo.html') && request.method === 'GET') {
       return env.ASSETS.fetch(new Request(new URL('/yo-community-demo.html', request.url))).then((asset) => {
         const headers = new Headers(asset.headers);

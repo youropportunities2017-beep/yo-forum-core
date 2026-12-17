@@ -39,5 +39,38 @@ class CommunitySchemaTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT status,visibility FROM yo_spaces WHERE id=1").fetchone(),("draft","private"))
         self.assertEqual(self.db.execute("SELECT status FROM yo_topics WHERE id=1").fetchone(),("draft",))
 
+
+class MemberSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("CREATE TABLE bbs_user(uid INTEGER PRIMARY KEY)")
+        self.db.executemany("INSERT INTO bbs_user(uid) VALUES (?)", [(1,), (2,)])
+        migration = MIGRATION.with_name("1001_yo_members.sql")
+        self.db.executescript(migration.read_text(encoding="utf-8"))
+
+    def test_closed_default_and_pending(self):
+        self.assertEqual(self.db.execute("SELECT registration_open FROM yo_member_settings").fetchone(), (0,))
+        self.db.execute("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,created_at,updated_at) VALUES (1,'member','test',?,0,0)", ("a"*64,))
+        self.assertEqual(self.db.execute("SELECT state,session_version FROM yo_member_accounts").fetchone(), ("pending",0))
+
+    def test_unique_handles_and_recovery_hashes(self):
+        self.db.execute("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,created_at,updated_at) VALUES (1,'member','test',?,0,0)", ("a"*64,))
+        for handle, recovery in [("MEMBER","b"*64),("another","a"*64),("another","bad")]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,created_at,updated_at) VALUES (2,?,'test',?,0,0)", (handle,recovery))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE yo_member_accounts SET state='admin' WHERE uid=1")
+
+    def test_session_requires_member_and_cascades(self):
+        self.db.execute("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,created_at,updated_at) VALUES (1,'member','test',?,0,0)", ("a"*64,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO yo_member_sessions VALUES (?,2,0,10,0)", ("c"*64,))
+        self.db.execute("INSERT INTO yo_member_sessions VALUES (?,1,0,10,0)", ("b"*64,))
+        self.db.execute("DELETE FROM bbs_user WHERE uid=1")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM yo_member_sessions").fetchone(), (0,))
+
 if __name__ == "__main__":
     unittest.main()
+
