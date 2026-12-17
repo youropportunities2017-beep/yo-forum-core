@@ -6,7 +6,7 @@ Set YO_ADMIN_PASSWORD as a Cloudflare runtime Secret (unique, at least 16 charac
 
 A successful password check on a completely empty bbs_user table creates a single reserved YOAdmin account (gid=1) with an internal, non-deliverable .invalid email address and independently random hashed legacy password. It never promotes a member, selects an unrelated administrator, or creates a second account. An existing reserved account must still have gid=1 and no ban. Do not manually repurpose the reserved account.
 
-The endpoint uses the forum's existing signed admin token, a secure HttpOnly SameSite=Strict cookie, a one-hour expiration, token_version and role checks, same-origin POST, bounded request body, atomic D1 cache rate limits, and a no-store response. Logout increments the account token version to revoke all current admin tokens. Changing only the secret password does not instantly revoke already issued tokens; use logout or increment the reserved account token version if compromise is suspected.
+The endpoint uses the forum's existing signed admin token, a secure HttpOnly SameSite=Strict cookie, a one-hour expiration, token_version and role checks, host-only double-submit CSRF nonce on every POST (including WebViews that omit Origin or send null; explicit cross-origin and cross-site requests still rejected), bounded request body, atomic D1 cache rate limits, and a no-store response. Logout increments the account token version to revoke all current admin tokens. Changing only the secret password does not instantly revoke already issued tokens; use logout or increment the reserved account token version if compromise is suspected.
 
 After deploying via the existing manual GitHub Actions deployment gate:
 1. Open HTTPS Worker URL + /yo-admin.
@@ -15,4 +15,4 @@ After deploying via the existing manual GitHub Actions deployment gate:
 4. Verify wrong password, unauthorized browser, logout, and existing public demo behavior.
 5. Do not open public registration, member posting, or the old admin APIs as part of this milestone.
 
-Local isolated Node/SQLite integration tests exercised provisioning, wrong password, login, duplicate prevention, rate limiting, origin checks, logout revocation, and refusal to promote an unrelated member. Full repository CI and real Worker deployment test are still required.
+Local isolated Node/SQLite integration tests exercised provisioning, wrong password, login, duplicate prevention, rate limiting, explicit origin rejection, missing/null Origin with valid CSRF nonce, missing/mismatched nonce rejection, cross-site rejection, logout revocation, and refusal to promote an unrelated member. Full repository CI and real Worker deployment test are still required.
