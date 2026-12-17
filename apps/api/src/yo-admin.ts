@@ -1,6 +1,9 @@
 import type { Env } from './types/env';
 import { issueAdminToken, readAdminToken } from './core/auth/admin';
 import { hashPassword } from './core/auth';
+import { YoWrite, YoWriteError } from './yo-write';
+import { YoContent } from './yo-content';
+import type { SpaceKind, SpaceStatus } from './yo-permissions';
 
 const ACCOUNT = 'YOAdmin';
 const INTERNAL_EMAIL = 'yo-admin@local.invalid';
@@ -37,7 +40,7 @@ function redirect(value: string, age: number): Response {
   return reply('', 303, { Location: '/yo-admin', 'Set-Cookie': cookie(value, age) });
 }
 function page(content: string, status = 200, extra: Record<string,string> = {}): Response {
-  return reply(`<!doctype html><html lang="hy"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Community · Admin</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f9;color:#182b43;font:16px/1.55 system-ui,sans-serif}header{background:#173d75;color:#fff;padding:20px;font-weight:700}main{max-width:560px;margin:24px auto;padding:0 16px}.card{background:#fff;border:1px solid #dce5ef;border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 12px}p{margin:8px 0;color:#526781}input,button{font:inherit;width:100%;padding:12px;border:1px solid #c6d4e5;border-radius:10px;margin:6px 0}button{background:#2459a6;color:white;font-weight:650;cursor:pointer}a{color:#2459a6}.ok{color:#08764d}.error{color:#a43434}</style><body><header>YO Community · Admin</header><main><section class="card">${content}</section></main></body></html>`, status, extra);
+  return reply(`<!doctype html><html lang="hy"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Community · Admin</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f9;color:#182b43;font:16px/1.55 system-ui,sans-serif}header{background:#173d75;color:#fff;padding:20px;font-weight:700}main{max-width:720px;margin:24px auto;padding:0 16px}.card{background:#fff;border:1px solid #dce5ef;border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 12px}p{margin:8px 0;color:#526781}input,button,select,textarea{font:inherit;width:100%;padding:12px;border:1px solid #c6d4e5;border-radius:10px;margin:6px 0}button{background:#2459a6;color:white;font-weight:650;cursor:pointer}a{color:#2459a6}h2{font-size:18px;margin:20px 0 10px}nav{display:flex;gap:16px;border-bottom:1px solid #dce5ef;padding:12px 0;flex-wrap:wrap}label{display:block;margin:10px 0}textarea{resize:vertical}details{border:1px solid #dce5ef;border-radius:12px;padding:12px;margin:12px 0}summary{font-weight:700;cursor:pointer;overflow-wrap:anywhere}.item{display:block;text-decoration:none;border-bottom:1px solid #dce5ef;padding:12px 4px;overflow-wrap:anywhere}.item small{display:block;color:#526781}.secondary{background:#fff;color:#2459a6}.note{font-size:13px;margin-top:24px}.message{white-space:pre-wrap;overflow-wrap:anywhere}.link{display:block;padding:10px 0}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #2459a6;outline-offset:3px}.ok{color:#08764d}.error{color:#a43434}</style><body><header>YO Community · Admin</header><main><section class="card">${content}</section></main></body></html>`, status, extra);
 }
 function login(message = '', status = 200): Response {
   const nonce=formNonce();
@@ -59,7 +62,7 @@ async function readForm(req: Request): Promise<URLSearchParams | null> {
     const {done,value}=await r.read();
     if(done) break;
     size+=value.byteLength;
-    if(size>4096){await r.cancel();return null;}
+    if(size>131072){await r.cancel();return null;}
     body+=decoder.decode(value,{stream:true});
   }
   return new URLSearchParams(body+decoder.decode());
@@ -86,14 +89,110 @@ async function authenticated(req: Request, env: Env, signing: string): Promise<A
   const admin=await account(env);
   return validAdmin(admin) && Number(admin.uid)===token.uid && Number(admin.token_version)===token.tv ? admin : null;
 }
-async function dashboard(env: Env, admin: Admin): Promise<Response> {
-  const nonce=formNonce();
-  let counts='Համայնքի բովանդակության կառավարումը դեռ չի միացվել։';
-  try {
-    const r=await env.DB.prepare('SELECT COUNT(*) AS n FROM yo_spaces').first<{n:number}>();
-    if(r) counts='Համայնքի տարածքներ՝ '+Number(r.n);
-  }catch { /* No public/API opening while schema is under review. */ }
-  return page(`<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։</p><p>YOAdmin · Հաշիվ #${Number(admin.uid)}</p><p>${counts}</p><p>Այս փուլում ակտիվ է միայն պաշտպանված ադմին մուտքը։</p><a href="/">Բացել համայնքի նախադիտումը</a><form method="post" action="/yo-admin">${nonce.field}<input type="hidden" name="action" value="logout"><button>Ելք</button></form>`,200,nonce.header);
+type SpaceRow = {id:number; title:string; description:string; kind:SpaceKind; status:SpaceStatus; visibility:'public'|'private'};
+type TopicRow = {id:number; title:string; depth:number; parent_id:number|null; status:SpaceStatus};
+type MessageRow = {id:number; body:string; status:'draft'|'published'|'hidden'|'archived'; pinned:number};
+const kindLabels:Record<SpaceKind,string>={chat:'Ընդհանուր չատ',topic_chat:'Թեմատիկ չատ',channel:'Տեղեկատվական ալիք'};
+const stateLabels:Record<string,string>={draft:'Սևագիր',published:'Հրապարակված',archived:'Արխիվացված',hidden:'Թաքցված',public:'Հանրային',private:'Փակ'};
+function esc(v:unknown):string {
+  return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]??c));
+}
+function hidden(name:string,value:unknown):string {return '<input type="hidden" name="'+esc(name)+'" value="'+esc(value)+'">';}
+function select(name:string,values:readonly string[],labels:Record<string,string>,current?:string):string {
+  return '<select name="'+esc(name)+'">'+values.map(v=>'<option value="'+esc(v)+'"'+(v===current?' selected':'')+'>'+esc(labels[v]??v)+'</option>').join('')+'</select>';
+}
+function form(nonce:string,action:string,inner:string,space?:number,topic?:number):string {
+  return '<form action="/yo-admin" method="post">'+nonce+hidden('action',action)+(space?hidden('space',space):'')+(topic?hidden('topic',topic):'')+inner+'</form>';
+}
+function pos(v:string|null):number|null {if(!v||!/^[1-9][0-9]*$/.test(v))return null;const n=Number(v);return Number.isSafeInteger(n)?n:null;}
+function requiredId(f:URLSearchParams,k:string):number {const id=pos(f.get(k));if(!id)throw new YoWriteError(400,'Invalid ID');return id;}
+function option<T extends string>(v:string|null,choices:readonly T[]):T {
+  if(!choices.includes(v as T))throw new YoWriteError(400,'Invalid option');return v as T;
+}
+const states=['draft','published','archived'] as const;
+const messageStates=['draft','published','hidden','archived'] as const;
+const privacy=['private','public'] as const;
+const kinds=['chat','topic_chat','channel'] as const;
+function spaceLink(id:number,topic?:number):string {return '/yo-admin?space='+id+(topic?'&amp;topic='+topic:'');}
+function older(rows:{id:number}[],base:string,key:string):string {
+  return rows.length>50?'<a class="link" href="'+base+(base.includes('?')?'&amp;':'?')+key+'='+Number(rows[49]!.id)+'">Ավելի հին →</a>':'';
+}
+async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promise<Response> {
+  const n=formNonce();
+  const logout=form(n.field,'logout','<button class="secondary">Ելք</button>');
+  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/">Հանրային նախադիտում</a></nav>';
+  const id=pos(url.searchParams.get('space'));
+  const counts=await env.DB.prepare('SELECT COUNT(*) AS n FROM yo_spaces').first<{n:number}>();
+  let content='';
+  if(!id){
+    const before=pos(url.searchParams.get('before'))??Number.MAX_SAFE_INTEGER;
+    const spaces=(await env.DB.prepare('SELECT id,title,description,kind,status,visibility FROM yo_spaces WHERE id<? ORDER BY id DESC LIMIT 51').bind(before).all<SpaceRow>()).results;
+    content='<h2>Համայնքի տարածքներ · '+Number(counts?.n??0)+'</h2>'+
+      (spaces.length?spaces.slice(0,50).map(s=>'<a class="item" href="'+spaceLink(s.id)+'"><strong>'+esc(s.title)+'</strong><small>'+esc(kindLabels[s.kind])+' · '+esc(stateLabels[s.status])+' · '+esc(stateLabels[s.visibility])+'</small></a>').join(''):'<p>Դեռ տարածքներ չկան։ Ստեղծեք առաջինը ստորև։</p>')+
+      older(spaces,'/yo-admin','before')+
+      '<details open><summary>+ Նոր տարածք</summary>'+form(n.field,'createSpace','<label>Անվանում<input name="title" required maxlength="120" placeholder="Օրինակ՝ Համայնքի մասին"></label><label>Տեսակ'+select('kind',kinds,kindLabels,'channel')+'</label><label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3"></textarea></label><button>Ստեղծել որպես սևագիր</button>')+'</details>';
+  }else{
+    const s=await env.DB.prepare('SELECT id,title,description,kind,status,visibility FROM yo_spaces WHERE id=?').bind(id).first<SpaceRow>();
+    if(!s)return page(heading+'<p class="error">Տարածքը չի գտնվել։</p>'+logout,404,n.header);
+    content='<h2>'+esc(s.title)+'</h2><p>'+esc(kindLabels[s.kind])+' · #'+id+'</p>'+
+      '<details><summary>Կարգավորումներ</summary>'+form(n.field,'editSpace','<label>Անվանում<input name="title" required maxlength="120" value="'+esc(s.title)+'"></label><label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3">'+esc(s.description)+'</textarea></label><button>Պահպանել</button>',id)+
+      form(n.field,'setSpaceState','<label>Կարգավիճակ'+select('status',states,stateLabels,s.status)+'</label><label>Տեսանելիություն'+select('visibility',privacy,stateLabels,s.visibility)+'</label><button>Թարմացնել կարգավիճակը</button>',id)+'</details>';
+    let topic:number|null=null,topicArchived=false;
+    if(s.kind==='topic_chat'){
+      const cursor=pos(url.searchParams.get('topicBefore'))??Number.MAX_SAFE_INTEGER;
+      const topics=(await env.DB.prepare('SELECT id,title,depth,parent_id,status FROM yo_topics WHERE space_id=? AND id<? ORDER BY id DESC LIMIT 51').bind(id,cursor).all<TopicRow>()).results;
+      const requested=pos(url.searchParams.get('topic'));
+      const selected=requested?await env.DB.prepare('SELECT id,title,depth,parent_id,status FROM yo_topics WHERE space_id=? AND id=?').bind(id,requested).first<TopicRow>():null;
+      topic=selected?.id??null;topicArchived=selected?.status==='archived';
+      content+='<h2>Թեմաներ</h2>'+(topics.length?topics.slice(0,50).map(t=>'<a class="item" href="'+spaceLink(id,t.id)+'"><strong>'+esc(t.title)+'</strong><small>#'+Number(t.id)+' · Մակարդակ '+Number(t.depth)+' · '+esc(stateLabels[t.status])+(t.parent_id?' · Ծնող #'+Number(t.parent_id):'')+'</small></a>').join(''):'<p>Թեմաներ դեռ չկան։</p>')+older(topics,spaceLink(id),'topicBefore');
+      if(s.status!=='archived'){
+        content+='<details><summary>+ Նոր թեմա / ենթաթեմա</summary>'+form(n.field,'createTopic','<label>Անվանում<input name="title" required maxlength="120"></label><label>Ծնող թեմայի ID (դատարկ՝ գլխավոր թեմայի համար)<input name="parent" inputmode="numeric" pattern="[1-9][0-9]*" value="'+(selected&&selected.depth<3&&selected.status!=='archived'?Number(selected.id):'')+'"></label><button>Ստեղծել թեմա</button>',id)+'</details>';
+        if(selected)content+='<h2>'+esc(selected.title)+'</h2>'+form(n.field,'setTopicState','<label>Թեմայի կարգավիճակ'+select('status',states,stateLabels,selected.status)+'</label><button class="secondary">Պահպանել կարգավիճակը</button>',id,selected.id);
+      }
+      if(!selected)content+='<p>Հաղորդագրությունները կառավարելու համար ընտրեք թեման։</p>';
+    }
+    if(s.kind!=='topic_chat'||topic){
+      const cursor=pos(url.searchParams.get('messageBefore'))??Number.MAX_SAFE_INTEGER;
+      const messages=(await env.DB.prepare('SELECT id,body,status,pinned FROM yo_messages WHERE space_id=? AND ((? IS NULL AND topic_id IS NULL) OR topic_id=?) AND id<? ORDER BY id DESC LIMIT 51').bind(id,topic,topic,cursor).all<MessageRow>()).results;
+      content+='<h2>Հրապարակումներ</h2>';
+      if(s.status!=='archived'&&!topicArchived)content+='<details open><summary>+ Նոր հրապարակում</summary>'+form(n.field,'createMessage','<label>Տեքստ<textarea name="body" required maxlength="10000" rows="5"></textarea></label><button>Պահպանել որպես սևագիր</button>',id,topic??undefined)+'</details>';
+      content+=messages.length?messages.slice(0,50).map(m=>'<details><summary>#'+Number(m.id)+' · '+esc(stateLabels[m.status])+(m.pinned?' · Ամրացված':'')+' · '+esc([...m.body].slice(0,65).join(''))+'</summary>'+(s.status==='archived'?'<p class="message">'+esc(m.body)+'</p>':form(n.field,'editMessage',hidden('message',m.id)+'<label>Տեքստ<textarea name="body" required maxlength="10000" rows="5">'+esc(m.body)+'</textarea></label><label>Կարգավիճակ'+select('status',messageStates,stateLabels,m.status)+'</label><label>Ամրացնել'+select('pinned',['0','1'],{'0':'Ոչ','1':'Այո'},String(m.pinned))+'</label><button>Պահպանել փոփոխությունները</button>',id,topic??undefined))+'</details>').join(''):'<p>Հրապարակումներ դեռ չկան։</p>';
+      content+=older(messages,spaceLink(id,topic??undefined),'messageBefore');
+    }
+  }
+  return page(heading+content+'<p class="note">Տվյալները պահպանվում են բազայում։ Հանրային ցուցադրումը դեռ չի միացվել, գրանցումն ու անդամների հրապարակումները փակ են։</p>'+logout,status,n.header);
+}
+async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string> {
+  const a={uid:Number(admin.uid),gid:Number(admin.gid),banned:false};
+  const write=new YoWrite(env.DB,a), content=new YoContent(env.DB,a);
+  const action=f.get('action'), status=f.get('status');
+  if(action==='createSpace'){
+    const id=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds)});
+    return '/yo-admin?space='+id;
+  }
+  const id=requiredId(f,'space');
+  const topic=f.has('topic')?requiredId(f,'topic'):null;
+  switch(action){
+    case 'editSpace': {
+      const title=(f.get('title')??'').trim(),description=f.get('description')??'';
+      if(!title||[...title].length>120||[...description].length>2000)throw new YoWriteError(400,'Invalid text');
+      const existing=await env.DB.prepare('SELECT id FROM yo_spaces WHERE id=?').bind(id).first();
+      if(!existing)throw new YoWriteError(404,'Space not found');
+      await env.DB.batch([env.DB.prepare('UPDATE yo_spaces SET title=?,description=? WHERE id=?').bind(title,description,id),env.DB.prepare('INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) VALUES (?,?,?,?,?)').bind(id,a.uid,'space:edit',id,stamp())]);break;
+    }
+    case 'setSpaceState': await content.setSpaceState(id,option(status,states),option(f.get('visibility'),privacy));break;
+    case 'createTopic': {const parent=f.get('parent')?requiredId(f,'parent'):null;const created=await write.createTopic(id,f.get('title')??'',parent);return '/yo-admin?space='+id+'&topic='+created;}
+    case 'setTopicState': await content.setTopicState(id,requiredId(f,'topic'),option(status,states));break;
+    case 'createMessage': await write.createMessage(id,f.get('body')??'',topic);break;
+    case 'editMessage': {
+      const messageId=requiredId(f,'message');
+      const actual=await env.DB.prepare('SELECT id FROM yo_messages WHERE id=? AND space_id=? AND ((? IS NULL AND topic_id IS NULL) OR topic_id=?)').bind(messageId,id,topic,topic).first();
+      if(!actual)throw new YoWriteError(404,'Message not found');
+      await content.editMessage(id,messageId,{body:f.get('body')??'',status:option(status,messageStates),pinned:option(f.get('pinned'),['0','1'] as const)==='1'});break;
+    }
+    default: throw new YoWriteError(400,'Unknown action');
+  }
+  return '/yo-admin?space='+id+(topic?'&topic='+topic:'');
 }
 
 export async function yoAdmin(req: Request, env: Env): Promise<Response> {
@@ -106,7 +205,7 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
   try {
     if(req.method==='GET'){
       const existing=await authenticated(req,env,signing);
-      return existing ? dashboard(env,existing) : login();
+      return existing ? dashboard(env,existing,url,url.searchParams.get('saved')==='1'?'Փոփոխությունները պահպանվել են։':'') : login();
     }
     if(req.method!=='POST') return reply('Method not allowed',405);
     // Some mobile webviews omit Origin or send null. A cross-origin request
@@ -117,11 +216,26 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
     if((origin && origin!=='null' && origin!==url.origin) || fetchSite==='cross-site' || fetchSite==='same-site') return reply('Forbidden',403);
     const f=await readForm(req);if(!f) return reply('Invalid request',400);
     const nonce=getCookie(req,CSRF_COOKIE)??'', offered=f.get('csrf')??'';
-    if(!/^[a-f0-9]{32}$/.test(nonce)||offered.length!==32||!await equal(nonce,offered))return login('Թարմացրեք մուտքի էջը և նորից փորձեք։',403);
+    if(!/^[a-f0-9]{32}$/.test(nonce)||offered.length!==32||!await equal(nonce,offered))return page('<p class="error">Թարմացրեք էջը և նորից փորձեք։</p><a href="/yo-admin">Վերադառնալ կառավարման կենտրոն</a>',403);
     if(f.get('action')==='logout'){
       const existing=await authenticated(req,env,signing);
       if(existing) await env.DB.prepare('UPDATE bbs_user SET token_version=token_version+1 WHERE uid=? AND token_version=?').bind(existing.uid,existing.token_version).run();
       return redirect('',0);
+    }
+    if(f.has('action')){
+      const existing=await authenticated(req,env,signing);
+      if(!existing)return login('Մուտք գործեք՝ շարունակելու համար։',403);
+      try{
+        const dest=await adminAction(env,existing,f);
+        return reply('',303,{Location:dest+'&saved=1'});
+      }catch(e){
+        const returnUrl=new URL('/yo-admin',url);
+        const id=pos(f.get('space')),topic=pos(f.get('topic'));
+        if(id)returnUrl.searchParams.set('space',String(id));
+        if(topic)returnUrl.searchParams.set('topic',String(topic));
+        const status=e instanceof YoWriteError?e.status:503;
+        return dashboard(env,existing,returnUrl,status===400?'Ստուգեք լրացված տվյալները և նորից փորձեք։':status===404?'Տվյալները չեն գտնվել։':'Գործողությունը չհաջողվեց։ Փորձեք կրկին կամ ստուգեք բազան։',status);
+      }
     }
     const key=await budget(req,env,signing);
     if(!key)return login('Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։',429);
