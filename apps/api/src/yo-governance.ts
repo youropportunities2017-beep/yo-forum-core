@@ -3,8 +3,8 @@ const fields=[
   ['global_moderator_limit','Համահարթակային մոդերատորների ընդհանուր թիվը',10],
   ['community_moderator_limit','Մեկ համայնքի մոդերատորների թիվը',5],
   ['member_space_limit','Մեկ անդամի ստեղծած համայնքների և սպասող հայտերի ընդհանուր թիվը',3],
-  ['root_topic_limit','Մեկ թեմատիկ համայնքի հիմնական թեմաների թիվը',50],
-  ['child_topic_limit','Մեկ թեմայի անմիջական ենթաթեմաների թիվը',20],
+  ['root_topic_limit','Լրացուցիչ թեմաների առավելագույն թիվը',50],
+  ['child_topic_limit','Հին ենթաթեմաների սահմանաչափ (նորերը չեն ստեղծվում)',20],
 ] as const;
 type LimitKey=typeof fields[number][0];
 const adminGuard="EXISTS(SELECT 1 FROM bbs_user admin WHERE admin.uid=? AND admin.gid=1 AND admin.ban_scope=0 AND admin.username='YOAdmin' AND admin.email='yo-admin@local.invalid')";
@@ -16,7 +16,7 @@ export function limitSQL(key:LimitKey){
   return '(SELECT '+key+' FROM yo_governance_settings WHERE id=1)';
 }
 export function topicCapacity(space:string,parent:string){
-  return '(SELECT COUNT(*) FROM yo_topics existing WHERE existing.space_id='+space+' AND existing.parent_id IS '+parent+" AND existing.status<>'archived') < CASE WHEN "+parent+' IS NULL THEN '+limitSQL('root_topic_limit')+' ELSE '+limitSQL('child_topic_limit')+' END';
+  return '(SELECT COUNT(*) FROM yo_topics existing WHERE existing.space_id='+space+' AND existing.parent_id IS '+parent+" AND existing.status<>'archived' AND existing.is_general=0) < CASE WHEN "+parent+' IS NULL THEN '+limitSQL('root_topic_limit')+' ELSE '+limitSQL('child_topic_limit')+' END';
 }
 function esc(v:unknown){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]??c))}
 function id(v:string|null){if(!v||!/^[1-9][0-9]*$/.test(v)||!Number.isSafeInteger(Number(v)))throw new GovernanceError(400,'Invalid member');return Number(v)}

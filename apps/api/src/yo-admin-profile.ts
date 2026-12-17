@@ -8,6 +8,7 @@ export async function adminProfileSummary(env:Env,uid:number){
     (SELECT COUNT(*) FROM yo_messages m JOIN yo_member_accounts a ON a.uid=m.author_uid WHERE m.status='draft') pendingPosts,
     (SELECT COUNT(*) FROM yo_message_reports WHERE state='open') openReports,
     (SELECT COUNT(*) FROM yo_space_requests WHERE status='pending') pendingSpaceRequests,
+    (SELECT COUNT(*) FROM yo_topic_requests r JOIN yo_spaces s ON s.id=r.space_id WHERE r.status='pending' AND s.status='published' AND s.visibility='public') pendingTopicRequests,
     (SELECT COUNT(*) FROM yo_spaces WHERE status='published' AND visibility='public') publicSpaces,
     (SELECT COUNT(*) FROM yo_spaces WHERE status='published' AND visibility='private') privateSpaces,
     (SELECT COUNT(*) FROM yo_spaces WHERE status='draft') draftSpaces

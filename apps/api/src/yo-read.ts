@@ -41,7 +41,14 @@ export async function yoRead(request: Request, env: Env): Promise<Response> {
     const visibleTopics = "WITH RECURSIVE visible(id, parent_id, depth, title, sort_order) AS (SELECT t.id, t.parent_id, t.depth, t.title, t.sort_order FROM yo_topics t JOIN yo_spaces s ON s.id=t.space_id WHERE t.space_id = ? AND s.status='published' AND s.visibility='public' AND t.parent_id IS NULL AND t.depth = 1 AND t.status = 'published' UNION ALL SELECT t.id, t.parent_id, t.depth, t.title, t.sort_order FROM yo_topics t JOIN visible v ON t.parent_id = v.id AND t.depth = v.depth + 1 WHERE t.space_id = ? AND t.status = 'published' AND t.depth <= 3) ";
     if (match[2] === 'topics') {
       if (space.kind !== 'topic_chat') return json({ error: 'Not found' }, 404);
-      const rows = await db.prepare(visibleTopics + 'SELECT id, parent_id, depth, title, sort_order FROM visible WHERE id < ? ORDER BY id DESC LIMIT ?').bind(id, id, before, limit + 1).all<{ id: number }>();
+      const permitted="m.status='published' AND u.ban_scope=0 AND (u.gid=1 OR (u.gid=6 AND a.state='active'))";
+      const rows = await db.prepare(visibleTopics + `, topic_page AS (SELECT v.* FROM visible v WHERE v.id < ? ORDER BY v.id DESC LIMIT ?)
+        SELECT p.*, t.is_general, t.topic_pinned, t.topic_closed,
+          (SELECT COUNT(*) FROM yo_messages m JOIN bbs_user u ON u.uid=m.author_uid LEFT JOIN yo_member_accounts a ON a.uid=u.uid WHERE m.space_id=t.space_id AND m.topic_id=t.id AND `+permitted+`) message_count,
+          lm.id last_message_id, lm.created_at last_message_at, substr(lm.body,1,100) last_message
+        FROM topic_page p JOIN yo_topics t ON t.id=p.id
+        LEFT JOIN yo_messages lm ON lm.id=(SELECT m.id FROM yo_messages m JOIN bbs_user u ON u.uid=m.author_uid LEFT JOIN yo_member_accounts a ON a.uid=u.uid WHERE m.space_id=t.space_id AND m.topic_id=t.id AND `+permitted+` ORDER BY m.id DESC LIMIT 1)
+        ORDER BY p.id DESC`).bind(id,id,before,limit+1).all<{id:number}>();
       return page(rows.results, limit);
     }
     const rawTopic = url.searchParams.get('topic');

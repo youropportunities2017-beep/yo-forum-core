@@ -54,9 +54,10 @@ export async function reviewSpaceRequest(env:Env,adminUid:number,f:URLSearchPara
   const r=await env.DB.batch([
     env.DB.prepare("INSERT INTO yo_spaces(slug,title,description,kind,status,visibility,created_at,category_id) SELECT "+slug+",r.title,r.description,r.kind,'published','public',?,(SELECT id FROM yo_categories WHERE id=r.category_id AND enabled=1) FROM yo_space_requests r WHERE "+valid).bind(now(),request),
     env.DB.prepare("INSERT INTO yo_space_owners(space_id,uid,assigned_at) SELECT s.id,r.requester_uid,? FROM yo_space_requests r JOIN yo_spaces s ON s.slug="+slug+" WHERE "+valid).bind(now(),request),
+    env.DB.prepare("INSERT INTO yo_topics(space_id,depth,title,status,is_general) SELECT s.id,1,'Ընդհանուր','published',1 FROM yo_spaces s JOIN yo_space_requests r ON s.slug="+slug+" WHERE r.id=? AND s.kind='topic_chat' AND r.status='pending'").bind(request),
     env.DB.prepare("UPDATE yo_space_requests AS r SET status='approved',space_id=(SELECT s.id FROM yo_spaces s WHERE s.slug="+slug+"),reviewer_uid=?,reviewed_at=? WHERE "+guard+" AND EXISTS(SELECT 1 FROM yo_space_owners o JOIN yo_spaces s ON s.id=o.space_id WHERE s.slug="+slug+" AND o.uid=r.requester_uid)").bind(actor,now(),request),
   ]);
-  if(r.some(x=>x.meta.changes!==1))throw new GovernanceError(409,'Unavailable or owner limit reached');
+  if(r[0]?.meta.changes!==1||r[1]?.meta.changes!==1||r[3]?.meta.changes!==1)throw new GovernanceError(409,'Unavailable or owner limit reached');
 }
 export async function spaceRequestPanel(env:Env,nonce:string,url:URL){
   const before=url.searchParams.get('before')?id(url.searchParams.get('before')):Number.MAX_SAFE_INTEGER;

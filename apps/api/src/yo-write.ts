@@ -35,22 +35,20 @@ export class YoWrite {
     if (typeof description !== 'string' || [...description].length > 2000) throw new YoWriteError(400, 'Invalid description');
     const category=input.categoryId??null;
     if(category!==null&&!validId(category))throw new YoWriteError(400,'Invalid category');
-    const row = await this.db.prepare('INSERT INTO yo_spaces (slug,title,description,kind,created_at,category_id) SELECT ?,?,?,?,?,? WHERE '+validCategory+' RETURNING id').bind(input.slug, clean(input.title,120), description, input.kind, now(),category,category,category).first<{id:number}>();
-    if (!row) throw new YoWriteError(400, 'Invalid or unavailable category');
+    const insert=this.db.prepare('INSERT INTO yo_spaces (slug,title,description,kind,created_at,category_id) SELECT ?,?,?,?,?,? WHERE '+validCategory).bind(input.slug, clean(input.title,120), description, input.kind, now(),category,category,category);
+    const general=this.db.prepare("INSERT INTO yo_topics(space_id,depth,title,status,is_general) SELECT id,1,'Ընդհանուր','published',1 FROM yo_spaces WHERE slug=? AND kind='topic_chat'").bind(input.slug);
+    const result=await this.db.batch([insert,general]);
+    if(result[0]?.meta.changes!==1||(input.kind==='topic_chat'&&result[1]?.meta.changes!==1))throw new YoWriteError(400,'Invalid or unavailable category');
+    const row=await this.db.prepare('SELECT id FROM yo_spaces WHERE slug=?').bind(input.slug).first<{id:number}>();
+    if(!row)throw new YoWriteError(503,'Space unavailable');
     return row.id;
   }
   async createTopic(spaceId: number, title: string, parentId: number | null = null): Promise<number> {
     const space = await this.space(spaceId);
     requirePermission(permits('configureSpace', this.actor, space));
     if (space.kind !== 'topic_chat' || space.status === 'archived') throw new YoWriteError(400, 'Invalid space type or status');
-    let parentDepth: number | null = null;
-    if (parentId !== null) {
-      if (!validId(parentId)) throw new YoWriteError(400, 'Invalid parent');
-      const parent = await this.db.prepare("SELECT depth FROM yo_topics WHERE id = ? AND space_id = ? AND status <> 'archived'").bind(parentId,spaceId).first<{depth:number}>();
-      if (!parent || parent.depth >= 3) throw new YoWriteError(400, 'Invalid parent or maximum depth');
-      parentDepth = parent.depth;
-    }
-    const row = await this.db.prepare('WITH target(space_id,parent_id,parent_depth,depth,title) AS (VALUES (?,?,?,?,?)) INSERT INTO yo_topics (space_id,parent_id,parent_depth,depth,title) SELECT space_id,parent_id,parent_depth,depth,title FROM target WHERE '+topicCapacity('target.space_id','target.parent_id')+' RETURNING id').bind(spaceId,parentId,parentDepth,(parentDepth ?? 0)+1,clean(title,120)).first<{id:number}>();
+    if(parentId!==null)throw new YoWriteError(400,'Nested topics are no longer created');
+    const row = await this.db.prepare('WITH target(space_id,parent_id,parent_depth,depth,title) AS (VALUES (?,NULL,NULL,1,?)) INSERT INTO yo_topics (space_id,parent_id,parent_depth,depth,title) SELECT space_id,parent_id,parent_depth,depth,title FROM target WHERE '+topicCapacity('target.space_id','target.parent_id')+' RETURNING id').bind(spaceId,clean(title,120)).first<{id:number}>();
     if (!row) throw new YoWriteError(409, 'Topic limit reached');
     return row.id;
   }
@@ -61,10 +59,10 @@ export class YoWrite {
     if(authorMode!=='personal'&&authorMode!=='community')throw new YoWriteError(400,'Invalid author mode');
     if (space.kind === 'topic_chat') {
       if (topicId === null || !validId(topicId)) throw new YoWriteError(400,'Topic required');
-      const topic = await this.db.prepare("SELECT id FROM yo_topics WHERE id = ? AND space_id = ? AND status <> 'archived'").bind(topicId,spaceId).first();
+      const topic = await this.db.prepare("SELECT id FROM yo_topics WHERE id = ? AND space_id = ? AND status <> 'archived' AND topic_closed=0").bind(topicId,spaceId).first();
       if (!topic) throw new YoWriteError(404,'Topic not found');
     } else if (topicId !== null) throw new YoWriteError(400,'Invalid topic');
-    const row = await this.db.prepare("WITH RECURSIVE visible(id,depth) AS (SELECT id,depth FROM yo_topics WHERE space_id=? AND parent_id IS NULL AND depth=1 AND status='published' UNION ALL SELECT t.id,t.depth FROM yo_topics t JOIN visible v ON t.parent_id=v.id AND t.depth=v.depth+1 WHERE t.space_id=? AND t.status='published' AND t.depth<=3) INSERT INTO yo_messages (space_id,space_kind,topic_id,author_uid,body,created_at,author_mode,status) SELECT s.id,s.kind,?,?,?,?,?,CASE WHEN s.status='published' AND s.visibility='public' AND (s.kind='chat' OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM visible WHERE id=?))) THEN 'published' ELSE 'draft' END FROM yo_spaces s WHERE s.id=? AND s.status<>'archived' RETURNING id").bind(spaceId,spaceId,topicId,this.actor.uid,clean(body,10000),now(),authorMode,topicId,spaceId).first<{id:number}>();
+    const row = await this.db.prepare("WITH RECURSIVE visible(id,depth) AS (SELECT id,depth FROM yo_topics WHERE space_id=? AND parent_id IS NULL AND depth=1 AND status='published' UNION ALL SELECT t.id,t.depth FROM yo_topics t JOIN visible v ON t.parent_id=v.id AND t.depth=v.depth+1 WHERE t.space_id=? AND t.status='published' AND t.depth<=3) INSERT INTO yo_messages (space_id,space_kind,topic_id,author_uid,body,created_at,author_mode,status) SELECT s.id,s.kind,?,?,?,?,?,CASE WHEN s.status='published' AND s.visibility='public' AND (s.kind='chat' OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM visible WHERE id=?))) THEN 'published' ELSE 'draft' END FROM yo_spaces s WHERE s.id=? AND s.status<>'archived' AND (s.kind<>'topic_chat' OR EXISTS(SELECT 1 FROM yo_topics t WHERE t.id=? AND t.space_id=s.id AND t.topic_closed=0)) RETURNING id").bind(spaceId,spaceId,topicId,this.actor.uid,clean(body,10000),now(),authorMode,topicId,spaceId,topicId).first<{id:number}>();
     if (!row) throw new YoWriteError(503,'Write failed');
     return row.id;
   }

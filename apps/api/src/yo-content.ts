@@ -32,8 +32,9 @@ export class YoContent {
     if (space.kind !== 'topic_chat' || space.status === 'archived') throw new YoWriteError(400,'Invalid space');
     if (!Number.isSafeInteger(topicId) || topicId <= 0 || !['draft','published','archived'].includes(status)) throw new YoWriteError(400,'Invalid topic or state');
     // Public reads independently enforce all ancestor visibility.
-    const topic = await this.db.prepare('SELECT id FROM yo_topics WHERE space_id=? AND id=?').bind(spaceId,topicId).first();
+    const topic = await this.db.prepare('SELECT id,is_general FROM yo_topics WHERE space_id=? AND id=?').bind(spaceId,topicId).first<{id:number;is_general:number}>();
     if (!topic) throw new YoWriteError(404,'Topic not found');
+    if(topic.is_general===1&&status!=='published')throw new YoWriteError(400,'General topic cannot be hidden or archived');
     const guard="t.space_id=? AND t.id=? AND (?='archived' OR t.status<>'archived' OR "+topicCapacity('t.space_id','t.parent_id')+")";
     const result=await this.db.batch([
       this.db.prepare('INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) SELECT t.space_id,?,?,t.id,? FROM yo_topics t WHERE '+guard).bind(this.actor.uid,'topic:'+status,this.timestamp(),spaceId,topicId,status),

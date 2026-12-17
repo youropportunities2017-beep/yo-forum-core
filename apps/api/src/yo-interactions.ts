@@ -1,3 +1,4 @@
+import { manageTopic,topicActions,manageTopicRequest,topicRequestActions,topicRequestState } from './yo-topic-chat';
 import type { Env } from './types/env';
 import { assignCategory, changeSubscription, subscriberCount } from './yo-directory';
 import { channelPublisher, ownerGrant, globalGrant,changeOwnVisibility } from './yo-ownership';
@@ -13,7 +14,7 @@ const reactionKeys=['like','heart','thanks','celebrate'] as const;
 
 // Every call is scoped to a currently visible community/topic and an active member.
 export async function memberCommunityState(env:Env,uid:number,space:number,topic:number|null){
-  const row=await env.DB.prepare(visibleTopics+"SELECT s.id,s.kind,EXISTS(SELECT 1 FROM yo_subscriptions sub WHERE sub.uid=? AND sub.space_id=s.id) joined,"+ownerGrant('s.id','?')+" owner,"+channelPublisher('s.id','?')+" staff,"+globalGrant('?')+" global_mod,"+subscriberCount('s.id')+" subscriber_count FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND (? IS NULL OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id))) AND "+activeViewer).bind(uid,uid,uid,uid,uid,uid,space,topic,topic,uid).first<{id:number;kind:string;joined:number;owner:number;staff:number;global_mod:number;subscriber_count:number}>();
+  const row=await env.DB.prepare(visibleTopics+"SELECT s.id,s.kind,COALESCE((SELECT topic_closed FROM yo_topics WHERE id=? AND space_id=s.id),0) topic_closed,EXISTS(SELECT 1 FROM yo_subscriptions sub WHERE sub.uid=? AND sub.space_id=s.id) joined,"+ownerGrant('s.id','?')+" owner,"+channelPublisher('s.id','?')+" staff,"+globalGrant('?')+" global_mod,"+subscriberCount('s.id')+" subscriber_count FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND (? IS NULL OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id))) AND "+activeViewer).bind(topic,uid,uid,uid,uid,uid,uid,space,topic,topic,uid).first<{id:number;kind:string;topic_closed:number;joined:number;owner:number;staff:number;global_mod:number;subscriber_count:number}>();
   if(!row)throw new ModerationError('Unavailable');
   const hasConversation=row.kind!=='topic_chat'||topic!==null;
   const open=await postingOpen(env);
@@ -21,17 +22,21 @@ export async function memberCommunityState(env:Env,uid:number,space:number,topic
     joined:row.joined===1,
     owner:row.owner===1,
     canModerate:row.staff===1,globalModerator:row.global_mod===1,
-    canWrite:open&&hasConversation&&(row.kind==='channel'?row.staff===1:row.joined===1||row.staff===1),
-    canPostAsCommunity:open&&hasConversation&&row.staff===1,
+    topicClosed:row.topic_closed===1,
+    canWrite:open&&row.topic_closed===0&&hasConversation&&(row.kind==='channel'?row.staff===1:row.joined===1||row.staff===1),
+    canPostAsCommunity:open&&row.topic_closed===0&&hasConversation&&row.staff===1,
     canReact:hasConversation&&(row.joined===1||row.owner===1),
     postingOpen:open,
-    subscriberCount:row.subscriber_count
+    subscriberCount:row.subscriber_count,
+    ...(row.kind==='topic_chat'&&topic===null?await topicRequestState(env,{uid,admin:false},space):{topicRequestsOpen:false,topicRequests:[]})
   };
 }
 
 export async function memberInteraction(env:Env,uid:number,f:URLSearchParams){
   const space=id(f.get('space')),topic=optional(f.get('topic')),action=f.get('action');
   const state=await memberCommunityState(env,uid,space,topic);
+  if(topicRequestActions.some(a=>a===action))return {ok:true,...await manageTopicRequest(env,{uid,admin:false},space,topic,f)};
+  if(topicActions.some(a=>a===action)){if(!state.canModerate)throw new ModerationError('Forbidden');return {ok:true,...await manageTopic(env,{uid,admin:false},space,topic,f)};}
   if(action==='subscription'){
     await changeSubscription(env,uid,f);
     return {ok:true,...await memberCommunityState(env,uid,space,topic)};
@@ -67,7 +72,7 @@ export async function memberInteraction(env:Env,uid:number,f:URLSearchParams){
     if(edit&&(!state.canWrite||!body||[...body].length>2000))throw new ModerationError('Invalid edit');
     // Edit only a published chat message. Channel edits must go through the existing review workflow.
     // Hiding one's own content stays available after leaving a public community.
-    const guard="m.id=? AND m.space_id=? AND m.topic_id IS ? AND m.author_uid=? AND m.status='published' AND "+activeViewer+" AND EXISTS(SELECT 1 FROM yo_spaces s WHERE s.id=m.space_id AND s.status='published' AND s.visibility='public' "+(edit?"AND s.kind<>'channel' AND "+memberWriter('s.id','?')+" AND (SELECT posting_open FROM yo_member_settings WHERE id=1)=1 ":"")+"AND (s.kind IN ('chat','channel') OR EXISTS(SELECT 1 FROM vt WHERE vt.id=m.topic_id AND vt.space_id=s.id)))";
+    const guard="m.id=? AND m.space_id=? AND m.topic_id IS ? AND m.author_uid=? AND m.status='published' AND "+activeViewer+" AND EXISTS(SELECT 1 FROM yo_spaces s WHERE s.id=m.space_id AND s.status='published' AND s.visibility='public' "+(edit?"AND s.kind<>'channel' AND (m.topic_id IS NULL OR EXISTS(SELECT 1 FROM yo_topics t WHERE t.id=m.topic_id AND t.topic_closed=0)) AND "+memberWriter('s.id','?')+" AND (SELECT posting_open FROM yo_member_settings WHERE id=1)=1 ":"")+"AND (s.kind IN ('chat','channel') OR EXISTS(SELECT 1 FROM vt WHERE vt.id=m.topic_id AND vt.space_id=s.id)))";
     const values=edit?[message,space,topic,uid,uid,uid,uid,uid,uid]:[message,space,topic,uid,uid];
     const update=env.DB.prepare(visibleTopics+"UPDATE yo_messages AS m SET "+(edit?"body=?,edited_at=?":"status='hidden',pinned=0")+" WHERE "+guard).bind(...(edit?[body,ts(),...values]:values));
     const audit=env.DB.prepare(visibleTopics+"INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) SELECT m.space_id,?,?,m.id,? FROM yo_messages m WHERE "+guard).bind(uid,edit?'member:edit-own':'member:hide-own',ts(),...values);

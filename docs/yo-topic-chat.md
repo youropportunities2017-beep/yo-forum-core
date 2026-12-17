@@ -1,0 +1,10 @@
+# YO Community topic chats
+
+- A thematic community opens a flat searchable topic directory, showing actual public message totals and the latest visible message preview. General is always listed first; pinned topics follow, then active topics. Opening a topic shows only that conversation and a direct return to the directory.
+- Migration 1008 preserves all topic and message IDs and keeps legacy nested topics visible only if their ancestors remain public. Visible legacy descendants appear as independent rows with parent context. New descendant creation is rejected by both live and dashboard services.
+- Every existing and newly created thematic community has exactly one General topic; the migration reuses a matching published root when possible. General is excluded from the additional topic creation limit and cannot be hidden or archived. No existing conversations are removed.
+- Dedicated admin, global moderators, owners and scoped local moderators can create flat topics, rename, pin, close and reopen within their authorized scope. Closing blocks new posts in all supported posting paths but retains publicly visible message history.
+- Member topic requests are disabled by default per community. Staff can enable them. An active, subscribed member can propose a topic; staff may approve or reject it within scope. Approval is bounded by the topic limit, requires the proposer still be active and subscribed, and creates exactly one topic. Pending request lists are private to verified scoped staff; no request identity is public.
+- Public latest-message previews only use published messages by visible authors; hidden, draft and banned-author content remains excluded. All interface strings are rendered as text.
+- Future work: synchronized unread tracking, push notifications, topic-specific notification preferences, and media uploads. This release does not add those features.
+- Deploy only development/yo-forum-alpha with migrations enabled and seed disabled. Migration 1008 is additive.

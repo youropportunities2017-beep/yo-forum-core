@@ -1,7 +1,7 @@
 import type { Env } from './types/env';
 import { YoContent } from './yo-content';
 import { YoWriteError } from './yo-write';
-import { topicCapacity } from './yo-governance';
+import { manageTopic,topicActions,manageTopicRequest,topicRequestActions } from './yo-topic-chat';
 import { assignCategory } from './yo-directory';
 
 const now=()=>Math.floor(Date.now()/1000);
@@ -24,13 +24,15 @@ async function context(env:Env,uid:number,space:number,topic:number|null):Promis
 export async function liveAdminAction(env:Env,uid:number,f:URLSearchParams):Promise<{space:number;topic:number|null;root?:boolean}> {
   const space=id(f.get('space')),topic=f.get('topic')?id(f.get('topic')):null;
   const action=f.get('action'),s=await context(env,uid,space,topic);
+  if(topicRequestActions.some(a=>a===action))return manageTopicRequest(env,{uid,admin:true},space,topic,f);
+  if(topicActions.some(a=>a===action))return manageTopic(env,{uid,admin:true},space,topic,f);
   const dest={space,topic};
   const content=new YoContent(env.DB,{uid,gid:1,banned:false});
   if(action==='publish'){
     if(s.kind==='topic_chat'&&topic===null)throw new YoWriteError(400,'Topic required');
     const mode=f.get('authorMode')??'personal';if(mode!=='personal'&&mode!=='community')throw new YoWriteError(400,'Invalid author mode');
     const body=text(f.get('body'),10000),reply=f.get('reply')?id(f.get('reply')):null;
-    const r=await env.DB.prepare(visible+"INSERT INTO yo_messages(space_id,space_kind,topic_id,author_uid,body,created_at,reply_to,author_mode,status) SELECT s.id,s.kind,?,?,?,?,?,?,'published' FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND ((s.kind IN ('chat','channel') AND ? IS NULL) OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id))) AND (? IS NULL OR (s.kind<>'channel' AND EXISTS(SELECT 1 FROM yo_messages parent JOIN bbs_user pu ON pu.uid=parent.author_uid LEFT JOIN yo_member_accounts pa ON pa.uid=pu.uid WHERE parent.id=? AND parent.space_id=s.id AND parent.topic_id IS ? AND parent.status='published' AND pu.ban_scope=0 AND (pu.gid=1 OR (pu.gid=6 AND pa.state='active'))))) AND "+adminAllowed).bind(topic,uid,body,now(),reply,mode,space,topic,topic,reply,reply,topic,uid).run();
+    const r=await env.DB.prepare(visible+"INSERT INTO yo_messages(space_id,space_kind,topic_id,author_uid,body,created_at,reply_to,author_mode,status) SELECT s.id,s.kind,?,?,?,?,?,?,'published' FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND ((s.kind IN ('chat','channel') AND ? IS NULL) OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id AND EXISTS(SELECT 1 FROM yo_topics t WHERE t.id=vt.id AND t.topic_closed=0)))) AND (? IS NULL OR (s.kind<>'channel' AND EXISTS(SELECT 1 FROM yo_messages parent JOIN bbs_user pu ON pu.uid=parent.author_uid LEFT JOIN yo_member_accounts pa ON pa.uid=pu.uid WHERE parent.id=? AND parent.space_id=s.id AND parent.topic_id IS ? AND parent.status='published' AND pu.ban_scope=0 AND (pu.gid=1 OR (pu.gid=6 AND pa.state='active'))))) AND "+adminAllowed).bind(topic,uid,body,now(),reply,mode,space,topic,topic,reply,reply,topic,uid).run();
     if(r.meta.changes!==1)throw new YoWriteError(409,'Unavailable');
     return dest;
   }
@@ -48,13 +50,6 @@ export async function liveAdminAction(env:Env,uid:number,f:URLSearchParams):Prom
   if(action==='hideCommunity'||action==='archiveCommunity'){
     await content.setSpaceState(space,action==='archiveCommunity'?'archived':'published','private');
     return {space,topic:null,root:true};
-  }
-  if(action==='createTopic'){
-    if(s.kind!=='topic_chat'||(s.depth??0)>=3)throw new YoWriteError(400,'Unavailable');
-    const title=text(f.get('title'),120);
-    const r=await env.DB.prepare(visible+"INSERT INTO yo_topics(space_id,parent_id,parent_depth,depth,title,status) SELECT s.id,?,?,?,?,'published' FROM yo_spaces s WHERE s.id=? AND s.kind='topic_chat' AND s.status='published' AND s.visibility='public' AND (? IS NULL OR EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id AND vt.depth=?)) AND "+topicCapacity('s.id','?')+" AND "+adminAllowed+" RETURNING id").bind(topic,s.depth,(s.depth??0)+1,title,space,topic,topic,s.depth,topic,topic,uid).first<{id:number}>();
-    if(!r)throw new YoWriteError(409,'Topic limit or unavailable');
-    return {space,topic:r.id};
   }
   if(action==='hideTopic'||action==='archiveTopic'){
     if(s.kind!=='topic_chat'||topic===null)throw new YoWriteError(400,'Topic required');

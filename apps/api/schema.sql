@@ -11,9 +11,9 @@
 --   pnpm --filter @freeidx/api db:apply && pnpm --filter @freeidx/api db:schema:dump
 -- 并把 migrations/ 与 schema.sql 一起提交。
 --
--- 对象统计：54 表 / 96 索引
+-- 对象统计：55 表 / 100 索引
 
--- ===== 表（54）=====
+-- ===== 表（55）=====
 CREATE TABLE bbs_ad_slot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position TEXT NOT NULL DEFAULT '',
@@ -619,6 +619,7 @@ CREATE TABLE yo_spaces (
   created_at INTEGER NOT NULL,
   category_id INTEGER REFERENCES yo_categories(id) ON DELETE SET NULL,
   owner_closed INTEGER NOT NULL DEFAULT 0 CHECK(owner_closed IN (0,1)),
+  topic_requests_open INTEGER NOT NULL DEFAULT 0 CHECK(topic_requests_open IN (0,1)),
   UNIQUE(id, kind)
 );
 
@@ -627,6 +628,18 @@ CREATE TABLE yo_subscriptions (
   uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
   PRIMARY KEY(space_id,uid)
+);
+
+CREATE TABLE yo_topic_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  space_id INTEGER NOT NULL REFERENCES yo_spaces(id),
+  requester_uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 120),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  created_at INTEGER NOT NULL,
+  reviewer_uid INTEGER REFERENCES bbs_user(uid) ON DELETE SET NULL,
+  reviewed_at INTEGER,
+  topic_id INTEGER REFERENCES yo_topics(id)
 );
 
 CREATE TABLE yo_topics (
@@ -639,6 +652,10 @@ CREATE TABLE yo_topics (
   title TEXT NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 120),
   status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published','archived')),
   sort_order INTEGER NOT NULL DEFAULT 0,
+  is_general INTEGER NOT NULL DEFAULT 0 CHECK(is_general IN (0,1)),
+  topic_pinned INTEGER NOT NULL DEFAULT 0 CHECK(topic_pinned IN (0,1)),
+  topic_closed INTEGER NOT NULL DEFAULT 0 CHECK(topic_closed IN (0,1)),
+  source_request_id INTEGER,
   CHECK((depth = 1 AND parent_id IS NULL AND parent_depth IS NULL) OR (depth > 1 AND parent_id IS NOT NULL AND parent_depth IS NOT NULL AND parent_depth = depth - 1)),
   UNIQUE(space_id, id),
   UNIQUE(space_id, id, depth),
@@ -646,7 +663,7 @@ CREATE TABLE yo_topics (
   FOREIGN KEY(space_id, parent_id, parent_depth) REFERENCES yo_topics(space_id, id, depth)
 );
 
--- ===== 索引（96）=====
+-- ===== 索引（100）=====
 CREATE INDEX bbs_ad_slot_position ON bbs_ad_slot (position, enabled, sort);
 
 CREATE INDEX bbs_announcement_isshow ON bbs_announcement (isshow, aid);
@@ -836,5 +853,13 @@ CREATE INDEX yo_spaces_category_idx ON yo_spaces(category_id);
 CREATE INDEX yo_spaces_public_idx ON yo_spaces(visibility, status, sort_order, id);
 
 CREATE INDEX yo_subscriptions_uid_idx ON yo_subscriptions(uid,space_id);
+
+CREATE INDEX yo_topic_requests_queue_idx ON yo_topic_requests(space_id,status,id);
+
+CREATE INDEX yo_topic_requests_user_idx ON yo_topic_requests(requester_uid,status,id);
+
+CREATE UNIQUE INDEX yo_topics_general_idx ON yo_topics(space_id) WHERE is_general=1;
+
+CREATE UNIQUE INDEX yo_topics_request_idx ON yo_topics(source_request_id) WHERE source_request_id IS NOT NULL;
 
 CREATE INDEX yo_topics_space_idx ON yo_topics(space_id, parent_id, status, sort_order, id);

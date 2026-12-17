@@ -523,7 +523,7 @@ export default {
         headers.set('Cache-Control', 'no-store');
         headers.set('X-Robots-Tag', 'noindex, nofollow');
         headers.set('X-Content-Type-Options', 'nosniff');
-        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-J+BZj52IrCC2se87bZUHOloZtronReZX5i7cWsMy2lM='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-Rwrbv+ObVvY2D1EYlbZ9avHcYekm++UM2DEMBym9DyU='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return new Response(asset.body, { status: asset.status, headers });
       });
     }

@@ -24,6 +24,7 @@ function fixture() {
     db.prepare("INSERT INTO yo_member_accounts(uid,handle,password_hash,recovery_hash,state,created_at,updated_at) VALUES(?,?, 'test',?,?,0,0)").run(uid,'member'+uid,String(uid).repeat(64),uid===4?'pending':'active');
   }
   db.exec("INSERT INTO yo_spaces(id,slug,title,kind,status,visibility,created_at) VALUES (1,'chat','Chat','chat','published','public',0),(2,'topics','Topics','topic_chat','published','public',0),(3,'channel','Channel','channel','published','public',0),(4,'private','Private','chat','published','private',0),(5,'archived','Archived','chat','archived','private',0); INSERT INTO yo_topics(id,space_id,depth,title,status) VALUES(1,2,1,'visible','published'),(2,2,1,'draft','draft'); INSERT INTO yo_topics(id,space_id,parent_id,parent_depth,depth,title,status) VALUES(3,2,2,1,2,'hidden ancestor','published'); INSERT INTO yo_space_owners VALUES(1,2,0),(3,2,0); UPDATE yo_member_settings SET posting_open=1");
+  db.exec(readFileSync(new URL('../migrations/1008_yo_topic_chat.sql', import.meta.url),'utf8'));
   function prepare(sql: string) {
     const statement = db.prepare(sql);
     let values: Binding[] = [];
@@ -281,10 +282,10 @@ it('live admin can set category, edit and hide a community, and manage visible t
   try{
     const root=await action('createTopic',2,{title:'New topic'});
     assert.ok(root.topic);
-    const child=await action('createTopic',2,{title:'New child',topic:String(root.topic)});
-    assert.equal(db.prepare('SELECT parent_id FROM yo_topics WHERE id=?').get(child.topic)?.parent_id,root.topic);
+    await assert.rejects(action('createTopic',2,{title:'New child',topic:String(root.topic)}));
+    assert.equal(db.prepare('SELECT parent_id FROM yo_topics WHERE id=?').get(root.topic)?.parent_id,null);
     await action('hideTopic',2,{topic:String(root.topic)});
-    await assert.rejects(action('publish',2,{topic:String(child.topic),body:'Not visible'}),YoWriteError);
+    await assert.rejects(action('publish',2,{topic:String(root.topic),body:'Not visible'}),YoWriteError);
     await action('editCommunity',1,{title:'New title',description:'Description'});
     await action('category',1,{category:'2'});
     assert.equal(db.prepare('SELECT title FROM yo_spaces WHERE id=1').get()?.title,'New title');
@@ -512,5 +513,74 @@ it('returns real private dashboard counts only for the dedicated unbanned admini
     await assert.rejects(adminProfileSummary(env,1));
     db.exec("UPDATE bbs_user SET ban_scope=0,username='Other admin' WHERE uid=1");
     await assert.rejects(adminProfileSummary(env,1));
+  }finally{db.close()}
+});
+
+it('creates a unique General topic by migration and when admins or approved members create a topic chat',async()=>{
+  const {db,env}=fixture();
+  try{
+    const general=db.prepare("SELECT * FROM yo_topics WHERE space_id=2 AND is_general=1").get();
+    assert.ok(general);assert.equal(general.title,'Ընդհանուր');assert.equal(general.status,'published');
+    assert.equal(db.prepare('SELECT title FROM yo_topics WHERE id=3').get()?.title,'hidden ancestor');
+    const write=new YoWrite(env.DB,{uid:1,gid:1,banned:false});
+    const sid=await write.createSpace({slug:'new-topic-chat',title:'New forum',kind:'topic_chat'});
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM yo_topics WHERE space_id=? AND is_general=1').get(sid)?.n,1);
+    await requestSpace(env,3,new URLSearchParams({title:'Member forum',kind:'topic_chat',visibility:'public'}));
+    const request=db.prepare("SELECT id FROM yo_space_requests WHERE requester_uid=3").get()?.id;
+    await reviewSpaceRequest(env,1,new URLSearchParams({request:String(request),decision:'approve'}));
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM yo_topics t JOIN yo_spaces s ON s.id=t.space_id WHERE s.title='Member forum' AND t.is_general=1").get()?.n,1);
+    await assert.rejects(liveAdminAction(env,1,new URLSearchParams({action:'hideTopic',space:'2',topic:String(general.id)})),YoWriteError);
+    await assert.rejects(write.createTopic(sid,'Nested',Number(general.id)),YoWriteError);
+  }finally{db.close()}
+});
+
+it('lists real public latest previews, closes every posting path and reopens without removing old messages',async()=>{
+  const {db,env,post}=fixture();
+  try{
+    await changeSubscription(env,3,new URLSearchParams({space:'2',operation:'join'}));
+    await post(3,2,1,'Visible topic post');
+    db.exec("INSERT INTO yo_spaces(id,slug,title,kind,status,visibility,created_at) VALUES (30,'other','Other','chat','published','public',0)");
+    db.exec("INSERT INTO yo_messages(space_id,space_kind,topic_id,author_uid,body,created_at,status) VALUES(2,'topic_chat',1,3,'Hidden secret',1,'hidden'),(2,'topic_chat',1,5,'Banned secret',2,'published')");
+    const read=()=>yoRead(new Request('https://test.example/api/yo/spaces/2/topics'),env);
+    const result=await read();assert.equal(result.status,200);
+    const payload=await result.json() as {items:{id:number;last_message:string;message_count:number;topic_closed:number}[]};
+    const visible=payload.items.find(r=>r.id===1)!;assert.equal(visible.message_count,1);assert.equal(visible.last_message,'Visible topic post');assert.ok(!payload.items.some(r=>r.id===2||r.id===3));
+    const action=(name:string,value:string)=>liveAdminAction(env,1,new URLSearchParams({action:name,space:'2',topic:'1',value}));
+    await action('pinTopic','1');await action('closeTopic','1');
+    assert.equal((await memberCommunityState(env,3,2,1)).canWrite,false);
+    await assert.rejects(post(3,2,1,'Blocked'));
+    await assert.rejects(liveAdminAction(env,1,new URLSearchParams({action:'publish',space:'2',topic:'1',body:'Blocked'})));
+    await assert.rejects(new YoWrite(env.DB,{uid:1,gid:1,banned:false}).createMessage(2,'Blocked',1));
+    const still=await yoRead(new Request('https://test.example/api/yo/spaces/2/messages?topic=1'),env);
+    assert.equal(still.status,200);
+    await action('closeTopic','0');await post(3,2,1,'Reopened');
+    assert.equal(db.prepare('SELECT topic_pinned FROM yo_topics WHERE id=1').get()?.topic_pinned,1);
+  }finally{db.close()}
+});
+
+it('accepts member topic requests only when enabled and joined, and scopes review to actual staff',async()=>{
+  const {db,env}=fixture();
+  try{
+    db.exec('INSERT INTO yo_space_owners VALUES(2,2,0)');
+    await changeSubscription(env,3,new URLSearchParams({space:'2',operation:'join'}));
+    const member=(uid:number,action:string,extra:Record<string,string>={})=>memberInteraction(env,uid,new URLSearchParams({action,space:'2',...extra}));
+    await assert.rejects(member(3,'requestTopic',{title:'Idea'}));
+    await assert.rejects(member(3,'topicRequestSwitch',{value:'1'}));
+    await assert.rejects(member(3,'createTopic',{title:'Unauthorized'}));
+    await member(2,'topicRequestSwitch',{value:'1'});
+    await member(3,'requestTopic',{title:'Idea'});
+    const queue=(await memberCommunityState(env,2,2,null)).topicRequests;
+    assert.equal(queue.length,1);
+    assert.equal((await memberCommunityState(env,3,2,null)).topicRequests.length,0);
+    const request=String(queue[0]!.id);
+    await assert.rejects(member(3,'reviewTopicRequest',{request,decision:'approve'}));
+    await member(2,'reviewTopicRequest',{request,decision:'approve'});
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM yo_topics WHERE title='Idea' AND depth=1").get()?.n,1);
+    await assert.rejects(member(2,'reviewTopicRequest',{request,decision:'approve'}));
+    await member(3,'requestTopic',{title:'Second'});
+    const next=String((await memberCommunityState(env,2,2,null)).topicRequests[0]!.id);
+    db.exec('INSERT INTO yo_space_roles(space_id,uid,can_moderate) VALUES(2,3,1)');
+    await member(3,'reviewTopicRequest',{request:next,decision:'reject'});
+    assert.equal(db.prepare('SELECT status FROM yo_topic_requests WHERE id=?').get(Number(next))?.status,'rejected');
   }finally{db.close()}
 });

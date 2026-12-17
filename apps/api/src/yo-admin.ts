@@ -1,3 +1,4 @@
+import { topicRequestState } from './yo-topic-chat';
 import { adminProfileSummary } from './yo-admin-profile';
 import { liveAdminAction } from './yo-live-admin';
 import { categories,categorySelect,categoryValue,categoryAdminPanel,categoryAdminAction,assignCategory } from './yo-directory';
@@ -100,7 +101,7 @@ async function authenticated(req: Request, env: Env, signing: string): Promise<A
   return validAdmin(admin) && Number(admin.uid)===token.uid && Number(admin.token_version)===token.tv ? admin : null;
 }
 type SpaceRow = {id:number; title:string; description:string; kind:SpaceKind; status:SpaceStatus; visibility:'public'|'private'; category_id:number|null};
-type TopicRow = {id:number; title:string; depth:number; parent_id:number|null; status:SpaceStatus};
+type TopicRow = {id:number; title:string; depth:number; parent_id:number|null; status:SpaceStatus; is_general:number; topic_closed:number};
 type MessageRow = {id:number; author_uid:number|null; author_mode:string; author_handle:string|null; body:string; status:'draft'|'published'|'hidden'|'archived'; pinned:number};
 const kindLabels:Record<SpaceKind,string>={chat:'Ընդհանուր չատ',topic_chat:'Թեմատիկ չատ',channel:'Տեղեկատվական ալիք'};
 const stateLabels:Record<string,string>={draft:'Սևագիր',published:'Հրապարակված',archived:'Արխիվացված',hidden:'Թաքցված',public:'Հանրային',private:'Փակ'};
@@ -160,14 +161,15 @@ async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promi
     let topic:number|null=null,topicArchived=false;
     if(s.kind==='topic_chat'){
       const cursor=pos(url.searchParams.get('topicBefore'))??Number.MAX_SAFE_INTEGER;
-      const topics=(await env.DB.prepare('SELECT id,title,depth,parent_id,status FROM yo_topics WHERE space_id=? AND id<? ORDER BY id DESC LIMIT 51').bind(id,cursor).all<TopicRow>()).results;
+      const topics=(await env.DB.prepare('SELECT id,title,depth,parent_id,status,is_general,topic_closed FROM yo_topics WHERE space_id=? AND id<? ORDER BY id DESC LIMIT 51').bind(id,cursor).all<TopicRow>()).results;
       const requested=pos(url.searchParams.get('topic'));
-      const selected=requested?await env.DB.prepare('SELECT id,title,depth,parent_id,status FROM yo_topics WHERE space_id=? AND id=?').bind(id,requested).first<TopicRow>():null;
-      topic=selected?.id??null;topicArchived=selected?.status==='archived';
-      content+='<h2>Թեմաներ</h2>'+(topics.length?topics.slice(0,50).map(t=>'<a class="item" href="'+spaceLink(id,t.id)+'"><strong>'+esc(t.title)+'</strong><small>#'+Number(t.id)+' · Մակարդակ '+Number(t.depth)+' · '+esc(stateLabels[t.status])+(t.parent_id?' · Ծնող #'+Number(t.parent_id):'')+'</small></a>').join(''):'<p>Թեմաներ դեռ չկան։</p>')+older(topics,spaceLink(id),'topicBefore');
+      const selected=requested?await env.DB.prepare('SELECT id,title,depth,parent_id,status,is_general,topic_closed FROM yo_topics WHERE space_id=? AND id=?').bind(id,requested).first<TopicRow>():null;
+      topic=selected?.id??null;topicArchived=selected?.status==='archived'||selected?.topic_closed===1;
+      content+='<h2>Թեմաներ</h2><a class="link" href="/?space='+id+'">Բացել թեմաների ցանկը և կառավարել հայտերը</a>'+(topics.length?topics.slice(0,50).map(t=>'<a class="item" href="'+spaceLink(id,t.id)+'"><strong>'+esc(t.title)+'</strong><small>#'+Number(t.id)+' · '+esc(stateLabels[t.status])+(t.is_general?' · Ընդհանուր':'')+(t.topic_closed?' · Փակ քննարկում':'')+'</small></a>').join(''):'<p>Թեմաներ դեռ չկան։</p>')+older(topics,spaceLink(id),'topicBefore');
       if(s.status!=='archived'){
-        content+='<details><summary>+ Նոր թեմա / ենթաթեմա</summary>'+form(n.field,'createTopic','<label>Անվանում<input name="title" required maxlength="120"></label><label>Ծնող թեմայի ID (դատարկ՝ գլխավոր թեմայի համար)<input name="parent" inputmode="numeric" pattern="[1-9][0-9]*" value="'+(selected&&selected.depth<3&&selected.status!=='archived'?Number(selected.id):'')+'"></label><button>Ստեղծել թեմա</button>',id)+'</details>';
-        if(selected)content+='<h2>'+esc(selected.title)+'</h2>'+form(n.field,'setTopicState','<label>Թեմայի կարգավիճակ'+select('status',states,stateLabels,selected.status)+'</label><button class="secondary">Պահպանել կարգավիճակը</button>',id,selected.id);
+        content+='<details><summary>+ Նոր թեմա</summary>'+form(n.field,'createTopic','<label>Անվանում<input name="title" required maxlength="120"></label><button>Ստեղծել թեմա</button>',id)+'</details>';
+        if(selected)content+='<h2>'+esc(selected.title)+'</h2>'+(selected.is_general===1?'<p>Հիմնական թեմա · չի թաքցվում։</p>':form(n.field,'setTopicState','<label>Թեմայի կարգավիճակ'+select('status',states,stateLabels,selected.status)+'</label><button class="secondary">Պահպանել կարգավիճակը</button>',id,selected.id))+'<a class="link" href="/?space='+id+'&amp;topic='+selected.id+'">Բացել թեմայի ինտերակտիվ կարգավորումները</a>';
+
       }
       if(!selected)content+='<p>Հաղորդագրությունները կառավարելու համար ընտրեք թեման։</p>';
     }
@@ -327,6 +329,7 @@ export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
     const a=await authenticated(req,env,secret);
     if(!a)return json({error:'Authentication required'},401);
     if(req.method==='GET'){
+      if(url.searchParams.get('topicRequests')==='1'){const space=pos(url.searchParams.get('space'));if(!space)return json({error:'Invalid space'},400);return json(await topicRequestState(env,{uid:Number(a.uid),admin:true},space));}
       const ids=url.searchParams.get('messageIds');
       if(ids!==null){
         const space=pos(url.searchParams.get('space')),rawTopic=url.searchParams.get('topic'),topic=pos(rawTopic);

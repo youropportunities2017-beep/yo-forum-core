@@ -11,7 +11,7 @@ export const publicStatLabels={
   communities:'Թեմատիկ համայնքներ',
   channels:'Տեղեկատվական ալիքներ',
   topics:'Թեմաներ',
-  subtopics:'Ենթաթեմաներ',
+  subtopics:'Նախկին ենթաթեմաներ',
   messages:'Հրապարակված հաղորդագրություններ',
 } as const;
 type StatKey=keyof typeof publicStatLabels;
