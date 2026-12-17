@@ -22,7 +22,7 @@ export class YoContent {
     // Archive always removes public visibility.
     const effectiveVisibility = status === 'published' ? visibility : 'private';
     await this.db.batch([
-      this.db.prepare('UPDATE yo_spaces SET status=?,visibility=? WHERE id=?').bind(status,effectiveVisibility,id),
+      this.db.prepare('UPDATE yo_spaces SET status=?,visibility=?,owner_closed=0 WHERE id=?').bind(status,effectiveVisibility,id),
       this.db.prepare('INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) VALUES (?,?,?,?,?)').bind(id,this.actor.uid,'space:'+status+':'+effectiveVisibility,id,this.timestamp()),
     ]);
   }

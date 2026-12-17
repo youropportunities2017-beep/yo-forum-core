@@ -537,6 +537,7 @@ CREATE TABLE yo_messages (
   created_at INTEGER NOT NULL,
   edited_at INTEGER,
   reply_to INTEGER REFERENCES yo_messages(id) ON DELETE SET NULL,
+  author_mode TEXT NOT NULL DEFAULT 'personal' CHECK(author_mode IN ('personal','community')),
   CHECK((space_kind = 'topic_chat' AND topic_id IS NOT NULL) OR (space_kind IN ('chat','channel') AND topic_id IS NULL)),
   FOREIGN KEY(space_id, space_kind) REFERENCES yo_spaces(id, kind),
   FOREIGN KEY(space_id, topic_id) REFERENCES yo_topics(space_id, id)
@@ -617,6 +618,7 @@ CREATE TABLE yo_spaces (
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   category_id INTEGER REFERENCES yo_categories(id) ON DELETE SET NULL,
+  owner_closed INTEGER NOT NULL DEFAULT 0 CHECK(owner_closed IN (0,1)),
   UNIQUE(id, kind)
 );
 

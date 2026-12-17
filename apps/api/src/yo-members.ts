@@ -2,9 +2,9 @@ import { memberCommunityState, memberInteraction } from './yo-interactions';
 import { categories,assignCategory,changeSubscription,subscriptionPanel,subscriptionsPanel } from './yo-directory';
 import type { Env } from './types/env';
 import { hashPassword, verifyClientPassword } from './core/auth';
-import { memberSpaceLists,memberSpacesPanel,requestSpace,inviteLocalModerator,respondLocalInvite,removeOwnerModerator,revokeLocalInvite } from './yo-ownership';
+import { memberSpaceLists,memberSpacesPanel,requestSpace,changeOwnVisibility,inviteLocalModerator,respondLocalInvite,removeOwnerModerator,revokeLocalInvite } from './yo-ownership';
 import { GovernanceError } from './yo-governance';
-import { hasModeratorRole, composePanel, reportPanel, moderationPanel, submitMessage, submitReport, moderateAction, ModerationError } from './yo-moderation';
+import { hasModeratorRole, composePanel, reportPanel, moderationPanel, submitMessage, submitReport, moderateAction, ModerationError,parseMessageIds,communityMessageRights } from './yo-moderation';
 
 const path='/yo-member';
 const TOKEN='__Host-yo_member_session';
@@ -165,12 +165,13 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       if(!await throttle(env,secret,'subscription',String(m.uid),900,40))return await memberPage(env,m,'Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։');
       try{const sid=await changeSubscription(env,m.uid,f);return redirect(path+(f.get('returnList')==='1'?'?view=subscriptions&saved=1':'?view=subscription&space='+sid+'&saved=1'));}catch(e){if(e instanceof GovernanceError)return await memberPage(env,m,'Բաժանորդագրության գործողությունը չհաջողվեց։');throw e;}
     }
-    if(action==='setOwnCategory'||action==='requestSpace'||action==='inviteLocalModerator'||action==='respondLocalInvite'||action==='removeOwnerModerator'||action==='revokeLocalInvite'){
+    if(action==='setOwnCategory'||action==='setOwnVisibility'||action==='requestSpace'||action==='inviteLocalModerator'||action==='respondLocalInvite'||action==='removeOwnerModerator'||action==='revokeLocalInvite'){
       const m=await current(req,env);
       if(!m||m.state!=='active')return login('Այս գործողության համար անհրաժեշտ է հաստատված անդամի մուտք։',403);
       if(!await throttle(env,secret,'space-governance',String(m.uid),900,12))return await memberPage(env,m,'Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։');
       try{
         if(action==='setOwnCategory')await assignCategory(env,m.uid,false,f);
+        else if(action==='setOwnVisibility')await changeOwnVisibility(env,m.uid,f);
         else if(action==='requestSpace')await requestSpace(env,m.uid,f);
         else if(action==='inviteLocalModerator')await inviteLocalModerator(env,m.uid,f);
         else if(action==='respondLocalInvite')await respondLocalInvite(env,m.uid,f);
@@ -309,6 +310,8 @@ export async function yoMemberContext(req:Request,env:Env):Promise<Response>{
         return json({handle:member.handle,csrf:nonce,categories:(await categories(env)).filter(c=>c.enabled===1),spaceLimit:limit?.n??0},200,{'Set-Cookie':setCookie(LIVE_NONCE,nonce,600)});
       }
       if(!space||(rawTopic!==null&&!topic))return json({error:'Invalid context'},400);
+      const ids=url.searchParams.get('messageIds');
+      if(ids!==null)return json({rights:await communityMessageRights(env,{uid:member.uid,admin:false},space,topic,parseMessageIds(ids))});
       const state=await memberCommunityState(env,member.uid,space,topic);
       return json({handle:member.handle,csrf:nonce,...state,categories:state.owner?(await categories(env)).filter(c=>c.enabled===1):[]},200,{'Set-Cookie':setCookie(LIVE_NONCE,nonce,600)});
     }

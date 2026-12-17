@@ -19,6 +19,9 @@ const topicVisible="(s.kind IN ('chat','channel') AND m.topic_id IS NULL OR s.ki
 export const publicMessage="m.status='published' AND s.status='published' AND s.visibility='public' AND "+topicVisible+" AND u.ban_scope=0 AND (u.gid=1 OR (u.gid=6 AND ma.state='active'))";
 // Ordinary members must join the chat before writing; owners retain their management access.
 export const chatWriter=(space:string,uid:string)=>"(EXISTS(SELECT 1 FROM yo_subscriptions sub WHERE sub.space_id="+space+" AND sub.uid="+uid+") OR "+ownerGrant(space,uid)+")";
+// Staff can publish inside the communities they are authorized to manage,
+// without needing to create a subscriber record.
+export const memberWriter=(space:string,uid:string)=>"(EXISTS(SELECT 1 FROM yo_subscriptions sub WHERE sub.space_id="+space+" AND sub.uid="+uid+") OR "+channelPublisher(space,uid)+")";
 export const activeViewer="EXISTS(SELECT 1 FROM yo_member_accounts viewer JOIN bbs_user vu ON vu.uid=viewer.uid WHERE viewer.uid=? AND viewer.state='active' AND vu.gid=6 AND vu.ban_scope=0)";
 const moderatorScope="EXISTS(SELECT 1 FROM yo_member_accounts viewer JOIN bbs_user vu ON vu.uid=viewer.uid WHERE viewer.uid=? AND viewer.state='active' AND vu.gid=6 AND vu.ban_scope=0 AND (EXISTS(SELECT 1 FROM yo_space_roles r WHERE r.space_id=m.space_id AND r.uid=viewer.uid AND r.can_moderate=1) OR EXISTS(SELECT 1 FROM yo_global_moderators g WHERE g.uid=viewer.uid) OR "+ownerGrant('m.space_id','viewer.uid')+")) AND m.author_uid<>? AND EXISTS(SELECT 1 FROM yo_member_accounts owner WHERE owner.uid=m.author_uid)";
 const adminScope="EXISTS(SELECT 1 FROM bbs_user admin WHERE admin.uid=? AND admin.gid=1 AND admin.ban_scope=0 AND admin.username='YOAdmin' AND admin.email='yo-admin@local.invalid')";
@@ -35,14 +38,18 @@ export async function composePanel(env:Env,url:URL,nonce:string,uid:number){
   const sid=id(url.searchParams.get('space')),tid=topicId(url.searchParams.get('topic'));
   const s=await composeScope(env,uid,sid,tid);
   if(!s)return '<h1>Քննարկումն անհասանելի է</h1><a href="/">Վերադառնալ համայնք</a>';
-  if(s.kind!=='channel'&&!await env.DB.prepare("SELECT 1 WHERE "+chatWriter('?', '?')+" AND "+activeViewer).bind(sid,uid,sid,uid,uid).first())return '<h1>Մասնակցելու համար միացիր համայնքին</h1><p>Միայն բաժանորդագրված անդամները կարող են գրել այս չատում։</p><a href="/yo-member?view=subscription&amp;space='+sid+'">Միանալ / Բաժանորդագրվել</a> · <a href="/?space='+sid+(tid?'&amp;topic='+tid:'')+'">Վերադառնալ չատ</a>';
+  if(s.kind!=='channel'&&!await env.DB.prepare("SELECT 1 WHERE "+memberWriter('?', '?')+" AND "+activeViewer).bind(sid,uid,sid,uid,sid,uid,uid,uid).first())return '<h1>Մասնակցելու համար միացիր համայնքին</h1><p>Միայն բաժանորդագրված անդամները կարող են գրել այս չատում։</p><a href="/yo-member?view=subscription&amp;space='+sid+'">Միանալ / Բաժանորդագրվել</a> · <a href="/?space='+sid+(tid?'&amp;topic='+tid:'')+'">Վերադառնալ չատ</a>';
   if(!await postingOpen(env))return '<h1>Հրապարակումները դեռ փակ են</h1><a href="/?space='+sid+'">Վերադառնալ քննարկում</a>';
-  return '<h1>Նոր հաղորդագրություն</h1><p>'+esc(s.title)+(s.topic_title?' · '+esc(s.topic_title):'')+'</p><p>'+(s.kind==='channel'?'Հրապարակումը կերևա մոդերացիայից հետո։':'Հաղորդագրությունը կհրապարակվի անմիջապես և կարող է հետագայում մոդերացվել։')+' Մի ավելացրու անձնական կամ կապի տվյալներ։</p><form method="post" action="/yo-member">'+nonce+hidden('action','submitMessage')+hidden('space',sid)+(tid?hidden('topic',tid):'')+'<label>Հաղորդագրություն<textarea name="body" maxlength="2000" rows="6" required></textarea></label>'+mediaPlaceholder('attachments')+'<button>'+(s.kind==='channel'?'Ուղարկել հաստատման':'Հրապարակել հաղորդագրությունը')+'</button></form><a href="/?space='+sid+(tid?'&amp;topic='+tid:'')+'">Վերադառնալ քննարկում</a>';
+  const canUseCommunity=!!await env.DB.prepare("SELECT 1 WHERE "+channelPublisher('?', '?')+" AND "+activeViewer).bind(sid,uid,sid,uid,uid,uid).first();
+  const identity=canUseCommunity?'<label>Հրապարակել որպես<select name="authorMode"><option value="personal">Իմ օգտանունը</option><option value="community">'+esc(s.title)+' (համայնք)</option></select></label>':'';
+  return '<h1>Նոր հաղորդագրություն</h1><p>'+esc(s.title)+(s.topic_title?' · '+esc(s.topic_title):'')+'</p><p>'+(s.kind==='channel'?'Հրապարակումը կերևա մոդերացիայից հետո։':'Հաղորդագրությունը կհրապարակվի անմիջապես և կարող է հետագայում մոդերացվել։')+' Մի ավելացրու անձնական կամ կապի տվյալներ։</p><form method="post" action="/yo-member">'+nonce+hidden('action','submitMessage')+hidden('space',sid)+(tid?hidden('topic',tid):'')+identity+'<label>Հաղորդագրություն<textarea name="body" maxlength="2000" rows="6" required></textarea></label>'+mediaPlaceholder('attachments')+'<button>'+(s.kind==='channel'?'Ուղարկել հաստատման':'Հրապարակել հաղորդագրությունը')+'</button></form><a href="/?space='+sid+(tid?'&amp;topic='+tid:'')+'">Վերադառնալ քննարկում</a>';
 }
 export async function submitMessage(env:Env,uid:number,f:URLSearchParams){
   const sid=id(f.get('space')),tid=topicId(f.get('topic')),reply=topicId(f.get('reply')),body=(f.get('body')??'').trim();
+  const mode=f.get('authorMode')??'personal';
+  if(mode!=='personal'&&mode!=='community')throw new ModerationError('Invalid author mode');
   if(!body||[...body].length>2000)throw new ModerationError('Invalid message');
-  const q=env.DB.prepare(visibleTopics+"INSERT INTO yo_messages(space_id,space_kind,topic_id,author_uid,body,created_at,reply_to,status) SELECT s.id,s.kind,?,?,?,?,?,CASE WHEN s.kind='channel' THEN 'draft' ELSE 'published' END FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND ((s.kind='chat' AND ? IS NULL) OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id)) OR (s.kind='channel' AND ? IS NULL AND "+channelPublisher('s.id','?')+")) AND (s.kind='channel' OR "+chatWriter('s.id','?')+") AND "+activeViewer+" AND (SELECT posting_open FROM yo_member_settings WHERE id=1)=1 AND (? IS NULL OR (s.kind<>'channel' AND EXISTS(SELECT 1 FROM yo_messages parent JOIN bbs_user pu ON pu.uid=parent.author_uid LEFT JOIN yo_member_accounts pa ON pa.uid=pu.uid WHERE parent.id=? AND parent.space_id=s.id AND parent.topic_id IS ? AND parent.status='published' AND pu.ban_scope=0 AND (pu.gid=1 OR (pu.gid=6 AND pa.state='active'))))) AND (s.kind<>'channel' OR ((SELECT COUNT(*) FROM yo_messages WHERE author_uid=? AND status='draft')<10 AND (SELECT COUNT(*) FROM yo_messages m JOIN yo_member_accounts a ON a.uid=m.author_uid WHERE m.status='draft')<200)) RETURNING id,status").bind(tid,uid,body,ts(),reply,sid,tid,tid,tid,uid,uid,uid,uid,uid,uid,reply,reply,tid,uid);
+  const q=env.DB.prepare(visibleTopics+"INSERT INTO yo_messages(space_id,space_kind,topic_id,author_uid,body,created_at,reply_to,author_mode,status) SELECT s.id,s.kind,?,?,?,?,?,?,CASE WHEN s.kind='channel' THEN 'draft' ELSE 'published' END FROM yo_spaces s WHERE s.id=? AND s.status='published' AND s.visibility='public' AND ((s.kind='chat' AND ? IS NULL) OR (s.kind='topic_chat' AND EXISTS(SELECT 1 FROM vt WHERE vt.id=? AND vt.space_id=s.id)) OR (s.kind='channel' AND ? IS NULL AND "+channelPublisher('s.id','?')+")) AND (s.kind='channel' OR "+memberWriter('s.id','?')+") AND (?='personal' OR "+channelPublisher('s.id','?')+") AND "+activeViewer+" AND (SELECT posting_open FROM yo_member_settings WHERE id=1)=1 AND (? IS NULL OR (s.kind<>'channel' AND EXISTS(SELECT 1 FROM yo_messages parent JOIN bbs_user pu ON pu.uid=parent.author_uid LEFT JOIN yo_member_accounts pa ON pa.uid=pu.uid WHERE parent.id=? AND parent.space_id=s.id AND parent.topic_id IS ? AND parent.status='published' AND pu.ban_scope=0 AND (pu.gid=1 OR (pu.gid=6 AND pa.state='active'))))) AND (s.kind<>'channel' OR ((SELECT COUNT(*) FROM yo_messages WHERE author_uid=? AND status='draft')<10 AND (SELECT COUNT(*) FROM yo_messages m JOIN yo_member_accounts a ON a.uid=m.author_uid WHERE m.status='draft')<200)) RETURNING id,status").bind(tid,uid,body,ts(),reply,mode,sid,tid,tid,tid,uid,uid,uid,uid,uid,uid,uid,mode,uid,uid,uid,uid,reply,reply,tid,uid);
   const r=await q.first<{id:number;status:string}>();if(!r)throw new ModerationError('Unavailable or channel pending cap reached');return r;
 }
 async function reportTarget(env:Env,message:number,space:number){
@@ -116,4 +123,18 @@ export async function roleAction(env:Env,actor:ModerationActor,f:URLSearchParams
     if(r.meta.changes!==1)throw new ModerationError('Not found');return;
   }
   throw new ModerationError('Invalid action');
+}
+
+
+export function parseMessageIds(value:string):number[]{
+  const parts=value.split(',');
+  if(parts.length>50)throw new ModerationError('Too many messages');
+  return [...new Set(parts.map(id))];
+}
+export async function communityMessageRights(env:Env,actor:ModerationActor,space:number,topic:number|null,ids:number[]){
+  if(ids.length===0||ids.length>50||ids.some(n=>!Number.isSafeInteger(n)||n<1))throw new ModerationError('Invalid messages');
+  const sc=scope(actor),eligible=actor.admin?adminScope:activeViewer;
+  const placeholders=ids.map(()=>'?').join(',');
+  const rows=await env.DB.prepare(visibleTopics+"SELECT m.id,CASE WHEN m.author_uid=? THEN 1 ELSE 0 END AS own,CASE WHEN "+sc.sql+" THEN 1 ELSE 0 END AS can_moderate FROM yo_messages m JOIN yo_spaces s ON s.id=m.space_id JOIN bbs_user u ON u.uid=m.author_uid LEFT JOIN yo_member_accounts ma ON ma.uid=u.uid WHERE m.author_mode='community' AND s.id=? AND m.topic_id IS ? AND m.id IN ("+placeholders+") AND "+publicMessage+" AND "+eligible).bind(actor.uid,...sc.values,space,topic,...ids,actor.uid).all<{id:number;own:number;can_moderate:number}>();
+  return rows.results;
 }

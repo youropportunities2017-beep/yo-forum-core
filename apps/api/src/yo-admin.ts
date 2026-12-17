@@ -8,9 +8,9 @@ import { YoWrite, YoWriteError } from './yo-write';
 import { YoContent } from './yo-content';
 import { memberAdminPanel, memberAdminAction } from './yo-members';
 import { infoAdminPanel, infoAdminAction } from './yo-info';
-import { moderationPanel, moderateAction, rolePanel, roleAction } from './yo-moderation';
+import { moderationPanel, moderateAction, rolePanel, roleAction, parseMessageIds,communityMessageRights,ModerationError } from './yo-moderation';
 import { governancePanel, saveLimits, globalModeratorPanel, globalModeratorAction, GovernanceError } from './yo-governance';
-import { spaceRequestPanel,reviewSpaceRequest } from './yo-ownership';
+import { spaceRequestPanel,reviewSpaceRequest,creationVisibilitySelect,assertPublicCreation } from './yo-ownership';
 import { adminStatsPanel } from './yo-stats';
 import type { SpaceKind, SpaceStatus } from './yo-permissions';
 
@@ -100,7 +100,7 @@ async function authenticated(req: Request, env: Env, signing: string): Promise<A
 }
 type SpaceRow = {id:number; title:string; description:string; kind:SpaceKind; status:SpaceStatus; visibility:'public'|'private'; category_id:number|null};
 type TopicRow = {id:number; title:string; depth:number; parent_id:number|null; status:SpaceStatus};
-type MessageRow = {id:number; author_uid:number|null; body:string; status:'draft'|'published'|'hidden'|'archived'; pinned:number};
+type MessageRow = {id:number; author_uid:number|null; author_mode:string; author_handle:string|null; body:string; status:'draft'|'published'|'hidden'|'archived'; pinned:number};
 const kindLabels:Record<SpaceKind,string>={chat:'Ընդհանուր չատ',topic_chat:'Թեմատիկ չատ',channel:'Տեղեկատվական ալիք'};
 const stateLabels:Record<string,string>={draft:'Սևագիր',published:'Հրապարակված',archived:'Արխիվացված',hidden:'Թաքցված',public:'Հանրային',private:'Փակ'};
 function esc(v:unknown):string {
@@ -149,7 +149,7 @@ async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promi
     content='<h2>Համայնքի տարածքներ · '+Number(counts?.n??0)+'</h2>'+
       (spaces.length?spaces.slice(0,50).map(s=>'<a class="item" href="'+spaceLink(s.id)+'"><strong>'+esc(s.title)+'</strong><small>'+esc(kindLabels[s.kind])+' · '+esc(stateLabels[s.status])+' · '+esc(stateLabels[s.visibility])+(categoryRows.some(c=>c.id===s.category_id)?' · '+esc(categoryRows.find(c=>c.id===s.category_id)?.name):'')+'</small></a>').join(''):'<p>Դեռ տարածքներ չկան։ Ստեղծեք առաջինը ստորև։</p>')+
       older(spaces,'/yo-admin','before')+
-      '<details open><summary>+ Նոր տարածք</summary>'+form(n.field,'createSpace','<label>Անվանում<input name="title" required maxlength="120" placeholder="Օրինակ՝ Համայնքի մասին"></label><label>Տեսակ'+select('kind',kinds,kindLabels,'channel')+'</label>'+categorySelect(categoryRows)+'<label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3"></textarea></label>'+mediaPlaceholder('community-photo')+'<button>Ստեղծել որպես սևագիր</button>')+'</details>';
+      '<details open><summary>+ Նոր տարածք</summary>'+form(n.field,'createSpace','<label>Անվանում<input name="title" required maxlength="120" placeholder="Օրինակ՝ Համայնքի մասին"></label><label>Տեսակ'+select('kind',kinds,kindLabels,'channel')+'</label>'+creationVisibilitySelect+categorySelect(categoryRows)+'<label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3"></textarea></label>'+mediaPlaceholder('community-photo')+'<button>Ստեղծել որպես սևագիր</button>')+'</details>';
   }else{
     const s=await env.DB.prepare('SELECT id,title,description,kind,status,visibility,category_id FROM yo_spaces WHERE id=?').bind(id).first<SpaceRow>();
     if(!s)return page(heading+'<p class="error">Տարածքը չի գտնվել։</p>'+logout,404,n.header);
@@ -172,10 +172,10 @@ async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promi
     }
     if(s.kind!=='topic_chat'||topic){
       const cursor=pos(url.searchParams.get('messageBefore'))??Number.MAX_SAFE_INTEGER;
-      const messages=(await env.DB.prepare('SELECT id,author_uid,body,status,pinned FROM yo_messages WHERE space_id=? AND ((? IS NULL AND topic_id IS NULL) OR topic_id=?) AND id<? ORDER BY id DESC LIMIT 51').bind(id,topic,topic,cursor).all<MessageRow>()).results;
+      const messages=(await env.DB.prepare('SELECT m.id,m.author_uid,m.author_mode,a.handle author_handle,m.body,m.status,m.pinned FROM yo_messages m LEFT JOIN yo_member_accounts a ON a.uid=m.author_uid WHERE m.space_id=? AND ((? IS NULL AND m.topic_id IS NULL) OR m.topic_id=?) AND m.id<? ORDER BY m.id DESC LIMIT 51').bind(id,topic,topic,cursor).all<MessageRow>()).results;
       content+='<h2>Հրապարակումներ</h2>';
-      if(s.status!=='archived'&&!topicArchived)content+='<details open><summary>+ Նոր հրապարակում</summary>'+form(n.field,'createMessage','<label>Տեքստ<textarea name="body" required maxlength="10000" rows="5"></textarea></label>'+mediaPlaceholder('attachments')+'<button>'+(s.kind==='channel'?'Պահպանել որպես սևագիր':'Ավելացնել հաղորդագրություն')+'</button>',id,topic??undefined)+'</details>';
-      content+=messages.length?messages.slice(0,50).map(m=>'<details><summary>#'+Number(m.id)+' · '+esc(stateLabels[m.status])+(m.pinned?' · Ամրացված':'')+' · '+esc([...m.body].slice(0,65).join(''))+'</summary>'+(m.author_uid!==admin.uid?'<p class="message">'+esc(m.body)+'</p>'+(m.status==='published'?form(n.field,'reviewMessage',hidden('message',m.id)+hidden('decision','hide')+'<button class="secondary">Թաքցնել հաղորդագրությունը</button>'):'<a href="/yo-admin?panel=moderation">Մոդերացիա</a>'):s.status==='archived'?'<p class="message">'+esc(m.body)+'</p>':form(n.field,'editMessage',hidden('message',m.id)+'<label>Տեքստ<textarea name="body" required maxlength="10000" rows="5">'+esc(m.body)+'</textarea></label>'+mediaPlaceholder('attachments')+'<label>Կարգավիճակ'+select('status',messageStates,stateLabels,m.status)+'</label><label>Ամրացնել'+select('pinned',['0','1'],{'0':'Ոչ','1':'Այո'},String(m.pinned))+'</label><button>Պահպանել փոփոխությունները</button>',id,topic??undefined))+'</details>').join(''):'<p>Հրապարակումներ դեռ չկան։</p>';
+      if(s.status!=='archived'&&!topicArchived)content+='<details open><summary>+ Նոր հրապարակում</summary>'+form(n.field,'createMessage','<label>Հրապարակել որպես<select name="authorMode"><option value="personal">Ադմին (YOAdmin)</option><option value="community">'+esc(s.title)+' (համայնք)</option></select></label><label>Տեքստ<textarea name="body" required maxlength="10000" rows="5"></textarea></label>'+mediaPlaceholder('attachments')+'<button>'+(s.kind==='channel'?'Պահպանել որպես սևագիր':'Ավելացնել հաղորդագրություն')+'</button>',id,topic??undefined)+'</details>';
+      content+=messages.length?messages.slice(0,50).map(m=>'<details><summary>#'+Number(m.id)+' · '+esc(stateLabels[m.status])+(m.pinned?' · Ամրացված':'')+' · '+esc([...m.body].slice(0,65).join(''))+'</summary><p>Հրապարակել է՝ '+esc(m.author_uid===admin.uid?'Ադմին (YOAdmin)':m.author_handle??'Անհայտ հեղինակ')+(m.author_mode==='community'?' · Համայնքի անունից':' · Անձնական անունից')+'</p>'+(m.author_uid!==admin.uid?'<p class="message">'+esc(m.body)+'</p>'+(m.status==='published'?form(n.field,'reviewMessage',hidden('message',m.id)+hidden('decision','hide')+'<button class="secondary">Թաքցնել հաղորդագրությունը</button>'):'<a href="/yo-admin?panel=moderation">Մոդերացիա</a>'):s.status==='archived'?'<p class="message">'+esc(m.body)+'</p>':form(n.field,'editMessage',hidden('message',m.id)+'<label>Տեքստ<textarea name="body" required maxlength="10000" rows="5">'+esc(m.body)+'</textarea></label>'+mediaPlaceholder('attachments')+'<label>Կարգավիճակ'+select('status',messageStates,stateLabels,m.status)+'</label><label>Ամրացնել'+select('pinned',['0','1'],{'0':'Ոչ','1':'Այո'},String(m.pinned))+'</label><button>Պահպանել փոփոխությունները</button>',id,topic??undefined))+'</details>').join(''):'<p>Հրապարակումներ դեռ չկան։</p>';
       content+=older(messages,spaceLink(id,topic??undefined),'messageBefore');
     }
   }
@@ -194,6 +194,7 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
   if(action==='editInfo')return infoAdminAction(env,f);
   if(action==='memberRegistration'||action==='memberState')return memberAdminAction(env,f);
   if(action==='createSpace'){
+    assertPublicCreation(f);
     const id=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds),categoryId:categoryValue(f.get('category'))});
     return '/yo-admin?space='+id;
   }
@@ -211,7 +212,7 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
     case 'setSpaceState': await content.setSpaceState(id,option(status,states),option(f.get('visibility'),privacy));break;
     case 'createTopic': {const parent=f.get('parent')?requiredId(f,'parent'):null;const created=await write.createTopic(id,f.get('title')??'',parent);return '/yo-admin?space='+id+'&topic='+created;}
     case 'setTopicState': await content.setTopicState(id,requiredId(f,'topic'),option(status,states));break;
-    case 'createMessage': await write.createMessage(id,f.get('body')??'',topic);break;
+    case 'createMessage': await write.createMessage(id,f.get('body')??'',topic,f.get('authorMode')??'personal');break;
     case 'editMessage': {
       const messageId=requiredId(f,'message');
       const actual=await env.DB.prepare('SELECT id FROM yo_messages WHERE id=? AND space_id=? AND author_uid=? AND ((? IS NULL AND topic_id IS NULL) OR topic_id=?)').bind(messageId,id,a.uid,topic,topic).first();
@@ -310,6 +311,12 @@ export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
     const a=await authenticated(req,env,secret);
     if(!a)return json({error:'Authentication required'},401);
     if(req.method==='GET'){
+      const ids=url.searchParams.get('messageIds');
+      if(ids!==null){
+        const space=pos(url.searchParams.get('space')),rawTopic=url.searchParams.get('topic'),topic=pos(rawTopic);
+        if(!space||(rawTopic!==null&&!topic))return json({error:'Invalid context'},400);
+        return json({rights:await communityMessageRights(env,{uid:Number(a.uid),admin:true},space,topic,parseMessageIds(ids))});
+      }
       const nonce=randomHex();
       return json({username:ACCOUNT,csrf:nonce,categories:(await categories(env)).filter(c=>c.enabled===1)},200,{'Set-Cookie':LIVE_CSRF+'='+nonce+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=600'});
     }
@@ -317,6 +324,7 @@ export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
     const nonce=getCookie(req,LIVE_CSRF)??'',offered=f.get('csrf')??'';
     if(!/^[a-f0-9]{32}$/.test(nonce)||!await equal(nonce,offered))return json({error:'Refresh required'},403);
     if(f.get('action')==='createCommunity'){
+      assertPublicCreation(f);
       const actor={uid:Number(a.uid),gid:1,banned:false};
       const publish=f.get('publish')==='1';
       const write=new YoWrite(env.DB,actor);
@@ -326,7 +334,7 @@ export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
     }
     return json({ok:true,...await liveAdminAction(env,Number(a.uid),f)});
   }catch(e){
-    const status=e instanceof YoWriteError||e instanceof GovernanceError?e.status:503;
+    const status=e instanceof YoWriteError||e instanceof GovernanceError?e.status:e instanceof ModerationError?400:503;
     return json({error:'Operation unavailable'},status);
   }
 }

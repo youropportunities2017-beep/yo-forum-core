@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Env } from '../src/types/env';
-import { composePanel, submitMessage, submitReport, moderateAction, ModerationError } from '../src/yo-moderation';
-import { memberSpaceLists, memberSpacesPanel, requestSpace, reviewSpaceRequest } from '../src/yo-ownership';
+import { composePanel, submitMessage, submitReport, moderateAction, ModerationError,communityMessageRights,parseMessageIds } from '../src/yo-moderation';
+import { memberSpaceLists, memberSpacesPanel, requestSpace, reviewSpaceRequest,assertPublicCreation,changeOwnVisibility } from '../src/yo-ownership';
 import { assignCategory, categories, categoryAdminAction, changeSubscription, subscriptionPanel, subscriptionsPanel } from '../src/yo-directory';
 import { mediaPlaceholder } from '../src/yo-media-placeholder';
 import { memberCommunityState,memberInteraction } from '../src/yo-interactions';
@@ -16,7 +16,7 @@ type Binding = string | number | null;
 function fixture() {
   const db = new DatabaseSync(':memory:');
   db.exec("PRAGMA foreign_keys=ON; CREATE TABLE bbs_user(uid INTEGER PRIMARY KEY,gid INTEGER,ban_scope INTEGER DEFAULT 0,username TEXT,email TEXT); INSERT INTO bbs_user VALUES(1,1,0,'YOAdmin','yo-admin@local.invalid'),(2,6,0,'member2',''),(3,6,0,'member3',''),(4,6,0,'pending',''),(5,6,1,'banned','')");
-  for (const migration of ['1000_yo_community','1001_yo_members','1002_yo_moderation','1003_yo_governance','1004_yo_community_controls','1005_yo_categories_subscriptions','1006_yo_chat_interactions']) {
+  for (const migration of ['1000_yo_community','1001_yo_members','1002_yo_moderation','1003_yo_governance','1004_yo_community_controls','1005_yo_categories_subscriptions','1006_yo_chat_interactions','1007_yo_community_author']) {
     db.exec(readFileSync(new URL('../migrations/'+migration+'.sql', import.meta.url),'utf8'));
   }
   for (const uid of [2,3,4,5]) {
@@ -397,5 +397,99 @@ it('public category directory includes enabled empty categories, counts only pub
     assert.equal(d.categories.length,11);
     assert.equal(d.categories.find(c=>c.id===1)?.community_count,1);
     assert.equal(d.categories.find(c=>c.id===2)?.community_count,0);
+  }finally{db.close();}
+});
+
+it('only the actual admin, community owner, scoped local moderator or global moderator may post as community',async()=>{
+  const {db,env,post}=fixture();
+  const act=(uid:number,space:number,mode:string,topic?:number)=>memberInteraction(env,uid,new URLSearchParams({space:String(space),action:'publish',authorMode:mode,body:'Test',...(topic?{topic:String(topic)}:{})}));
+  try{
+    assert.equal((await memberCommunityState(env,3,1,null)).canPostAsCommunity,false);
+    await changeSubscription(env,3,new URLSearchParams({space:'1',operation:'join'}));
+    await assert.rejects(act(3,1,'community'));
+    await post(3,1);
+    assert.equal(db.prepare('SELECT author_mode FROM yo_messages WHERE id=1').get()?.author_mode,'personal');
+    await act(2,1,'community'); // owner
+    db.exec("INSERT INTO yo_space_roles(space_id,uid,can_moderate,can_publish) VALUES(2,3,1,0)");
+    assert.equal((await memberCommunityState(env,3,2,1)).canPostAsCommunity,true);
+    await act(3,2,'community',1);
+    await assert.rejects(act(3,1,'community')); // scope is not global
+    await assert.rejects(act(3,2,'fake',1));
+    db.exec("DELETE FROM yo_space_roles WHERE space_id=2 AND uid=3");
+    await assert.rejects(act(3,2,'community',1)); // revoked
+    db.exec("INSERT INTO yo_global_moderators(uid,assigned_by,assigned_at) VALUES(3,1,0)");
+    await act(3,1,'community');
+    await act(3,3,'community'); // channel still draft
+    assert.equal(db.prepare("SELECT status FROM yo_messages WHERE space_id=3").get()?.status,'draft');
+    await assert.rejects(act(4,1,'community'));
+    await assert.rejects(act(5,1,'community'));
+    await liveAdminAction(env,1,new URLSearchParams({action:'publish',space:'1',authorMode:'community',body:'Admin as community'}));
+    const rows=db.prepare('SELECT author_uid,author_mode FROM yo_messages ORDER BY id').all();
+    assert.deepEqual(rows.map(r=>[r.author_uid,r.author_mode]),[[3,'personal'],[2,'community'],[3,'community'],[3,'community'],[3,'community'],[1,'community']]);
+  }finally{db.close();}
+});
+
+it('community-named messages expose the community title, never the acting account; private capabilities remain scoped',async()=>{
+  const {db,env}=fixture();
+  try{
+    const first=await submitMessage(env,2,new URLSearchParams({space:'1',body:'Owner post',authorMode:'community'}));
+    await liveAdminAction(env,1,new URLSearchParams({space:'1',action:'publish',body:'Admin post',authorMode:'community'}));
+    let response=await yoRead(new Request('https://test.invalid/api/yo/spaces/1/messages'),env);
+    const output=await response.json() as {items:{id:number;author:string;is_admin:number;author_mode:string}[]};
+    assert.equal(output.items.length,2);
+    assert.ok(output.items.every(m=>m.author==='Chat'&&m.is_admin===0&&m.author_mode==='community'));
+    assert.doesNotMatch(JSON.stringify(output),/member2|YOAdmin|author_uid/);
+    const ids=output.items.map(m=>m.id);
+    const owner=await communityMessageRights(env,{uid:2,admin:false},1,null,ids);
+    assert.equal(owner.find(r=>r.id===first.id)?.own,1);
+    assert.ok(owner.every(r=>r.can_moderate===0)); // own post and protected administrator post
+    const guest=await communityMessageRights(env,{uid:3,admin:false},1,null,ids);
+    assert.ok(guest.every(r=>r.own===0&&r.can_moderate===0));
+    const admin=await communityMessageRights(env,{uid:1,admin:true},1,null,ids);
+    assert.equal(admin.find(r=>r.id!==first.id)?.own,1);
+    assert.equal((await communityMessageRights(env,{uid:2,admin:false},2,1,ids)).length,0);
+    assert.equal((await communityMessageRights(env,{uid:4,admin:false},1,null,ids)).length,0);
+    assert.deepEqual(parseMessageIds('1,2,1'),[1,2]);
+    assert.throws(()=>parseMessageIds('1,abc'));
+    await memberInteraction(env,2,new URLSearchParams({space:'1',action:'editOwn',message:String(first.id),body:'Edited community post'}));
+    assert.equal(db.prepare('SELECT author_mode FROM yo_messages WHERE id=?').get(first.id)?.author_mode,'community');
+    db.exec("UPDATE yo_spaces SET title='Renamed chat' WHERE id=1");
+    response=await yoRead(new Request('https://test.invalid/api/yo/spaces/1/messages'),env);
+    assert.match(JSON.stringify(await response.json()),/Renamed chat/);
+  }finally{db.close();}
+});
+
+it('creation form offers only public access and rejects an attempted closed-community request',async()=>{
+  const {db,env}=fixture();
+  try{
+    const html=await memberSpacesPanel(env,3,'');
+    assert.match(html,/name="visibility"/);
+    assert.match(html,/value="private" disabled/);
+    assert.throws(()=>assertPublicCreation(new URLSearchParams({visibility:'private'})));
+    await assert.rejects(requestSpace(env,3,new URLSearchParams({title:'Closed test',kind:'chat',visibility:'private'})));
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM yo_space_requests').get()?.n,0);
+    await requestSpace(env,3,new URLSearchParams({title:'Public test',kind:'chat',visibility:'public'}));
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM yo_space_requests').get()?.n,1);
+  }finally{db.close();}
+});
+
+it('owners can hide and restore their own published communities but cannot bypass an administrator hold',async()=>{
+  const {db,env,post}=fixture();
+  const change=(uid:number,space:number,visibility:string)=>changeOwnVisibility(env,uid,new URLSearchParams({space:String(space),visibility}));
+  try{
+    await post(2,1);
+    db.exec("INSERT INTO yo_space_roles(space_id,uid,can_moderate,can_publish) VALUES(1,3,1,0)");
+    await assert.rejects(change(3,1,'private'));
+    await memberInteraction(env,2,new URLSearchParams({space:'1',action:'setVisibility',visibility:'private'}));
+    assert.equal(db.prepare('SELECT visibility FROM yo_spaces WHERE id=1').get()?.visibility,'private');
+    assert.equal(db.prepare('SELECT owner_closed FROM yo_spaces WHERE id=1').get()?.owner_closed,1);
+    assert.equal((await yoRead(new Request('https://test.invalid/api/yo/spaces/1/messages'),env)).status,404);
+    await change(2,1,'public');
+    assert.equal((await yoRead(new Request('https://test.invalid/api/yo/spaces/1/messages'),env)).status,200);
+    await liveAdminAction(env,1,new URLSearchParams({action:'hideCommunity',space:'1'}));
+    assert.equal(db.prepare('SELECT owner_closed FROM yo_spaces WHERE id=1').get()?.owner_closed,0);
+    await assert.rejects(change(2,1,'public'));
+    assert.match(await memberSpacesPanel(env,2,''),/Հասանելիությունը սահմանափակված է ադմինի կողմից/);
+    assert.deepEqual(db.prepare("SELECT action FROM yo_moderation_log WHERE space_id=1 ORDER BY id").all().map(r=>r.action),['owner:visibility:private','owner:visibility:public','space:published:private']);
   }finally{db.close();}
 });

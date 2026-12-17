@@ -1,7 +1,7 @@
 import type { Env } from './types/env';
 import { assignCategory, changeSubscription, subscriberCount } from './yo-directory';
-import { channelPublisher, ownerGrant, globalGrant } from './yo-ownership';
-import { activeViewer, chatWriter, visibleTopics, publicMessage, postingOpen, submitMessage, submitReport, moderateAction, ModerationError } from './yo-moderation';
+import { channelPublisher, ownerGrant, globalGrant,changeOwnVisibility } from './yo-ownership';
+import { activeViewer, chatWriter, memberWriter, visibleTopics, publicMessage, postingOpen, submitMessage, submitReport, moderateAction, ModerationError } from './yo-moderation';
 
 function id(v:string|null):number{
   if(!v||!/^[1-9][0-9]*$/.test(v)||!Number.isSafeInteger(Number(v)))throw new ModerationError('Invalid ID');
@@ -21,7 +21,8 @@ export async function memberCommunityState(env:Env,uid:number,space:number,topic
     joined:row.joined===1,
     owner:row.owner===1,
     canModerate:row.staff===1,globalModerator:row.global_mod===1,
-    canWrite:open&&hasConversation&&(row.kind==='channel'?row.staff===1:row.joined===1||row.owner===1),
+    canWrite:open&&hasConversation&&(row.kind==='channel'?row.staff===1:row.joined===1||row.staff===1),
+    canPostAsCommunity:open&&hasConversation&&row.staff===1,
     canReact:hasConversation&&(row.joined===1||row.owner===1),
     postingOpen:open,
     subscriberCount:row.subscriber_count
@@ -34,6 +35,10 @@ export async function memberInteraction(env:Env,uid:number,f:URLSearchParams){
   if(action==='subscription'){
     await changeSubscription(env,uid,f);
     return {ok:true,...await memberCommunityState(env,uid,space,topic)};
+  }
+  if(action==='setVisibility'){
+    if(!state.owner)throw new ModerationError('Forbidden');
+    await changeOwnVisibility(env,uid,f);return {ok:true,closed:f.get('visibility')==='private'};
   }
   if(action==='setCategory'){
     if(!state.owner)throw new ModerationError('Forbidden');
@@ -62,8 +67,8 @@ export async function memberInteraction(env:Env,uid:number,f:URLSearchParams){
     if(edit&&(!state.canWrite||!body||[...body].length>2000))throw new ModerationError('Invalid edit');
     // Edit only a published chat message. Channel edits must go through the existing review workflow.
     // Hiding one's own content stays available after leaving a public community.
-    const guard="m.id=? AND m.space_id=? AND m.topic_id IS ? AND m.author_uid=? AND m.status='published' AND "+activeViewer+" AND EXISTS(SELECT 1 FROM yo_spaces s WHERE s.id=m.space_id AND s.status='published' AND s.visibility='public' "+(edit?"AND s.kind<>'channel' AND "+chatWriter('s.id','?')+" AND (SELECT posting_open FROM yo_member_settings WHERE id=1)=1 ":"")+"AND (s.kind IN ('chat','channel') OR EXISTS(SELECT 1 FROM vt WHERE vt.id=m.topic_id AND vt.space_id=s.id)))";
-    const values=edit?[message,space,topic,uid,uid,uid,uid]:[message,space,topic,uid,uid];
+    const guard="m.id=? AND m.space_id=? AND m.topic_id IS ? AND m.author_uid=? AND m.status='published' AND "+activeViewer+" AND EXISTS(SELECT 1 FROM yo_spaces s WHERE s.id=m.space_id AND s.status='published' AND s.visibility='public' "+(edit?"AND s.kind<>'channel' AND "+memberWriter('s.id','?')+" AND (SELECT posting_open FROM yo_member_settings WHERE id=1)=1 ":"")+"AND (s.kind IN ('chat','channel') OR EXISTS(SELECT 1 FROM vt WHERE vt.id=m.topic_id AND vt.space_id=s.id)))";
+    const values=edit?[message,space,topic,uid,uid,uid,uid,uid,uid]:[message,space,topic,uid,uid];
     const update=env.DB.prepare(visibleTopics+"UPDATE yo_messages AS m SET "+(edit?"body=?,edited_at=?":"status='hidden',pinned=0")+" WHERE "+guard).bind(...(edit?[body,ts(),...values]:values));
     const audit=env.DB.prepare(visibleTopics+"INSERT INTO yo_moderation_log(space_id,actor_uid,action,target_id,created_at) SELECT m.space_id,?,?,m.id,? FROM yo_messages m WHERE "+guard).bind(uid,edit?'member:edit-own':'member:hide-own',ts(),...values);
     const result=await env.DB.batch([audit,update]);
