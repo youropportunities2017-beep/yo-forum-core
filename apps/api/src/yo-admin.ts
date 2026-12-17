@@ -4,6 +4,7 @@ import { hashPassword } from './core/auth';
 import { YoWrite, YoWriteError } from './yo-write';
 import { YoContent } from './yo-content';
 import { memberAdminPanel, memberAdminAction } from './yo-members';
+import { infoAdminPanel, infoAdminAction } from './yo-info';
 import type { SpaceKind, SpaceStatus } from './yo-permissions';
 
 const ACCOUNT = 'YOAdmin';
@@ -121,7 +122,8 @@ function older(rows:{id:number}[],base:string,key:string):string {
 async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promise<Response> {
   const n=formNonce();
   const logout=form(n.field,'logout','<button class="secondary">Ելք</button>');
-  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/">Հանրային նախադիտում</a></nav>';
+  const heading='<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։ YOAdmin · Հաշիվ #'+Number(admin.uid)+'</p>'+ (notice?'<p class="'+(status>=400?'error':'ok')+'">'+esc(notice)+'</p>':'')+'<nav><a href="/yo-admin">Տարածքներ</a><a href="/yo-admin?panel=members">Անդամներ</a><a href="/yo-admin?panel=info">Համայնքի մասին</a><a href="/">Հանրային նախադիտում</a></nav>';
+  if(url.searchParams.get('panel')==='info')return page(heading+await infoAdminPanel(env,n.field)+logout,status,n.header);
   if(url.searchParams.get('panel')==='members')return page(heading+await memberAdminPanel(env,n.field,url)+logout,status,n.header);
   const id=pos(url.searchParams.get('space'));
   const counts=await env.DB.prepare('SELECT COUNT(*) AS n FROM yo_spaces').first<{n:number}>();
@@ -168,6 +170,7 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
   const a={uid:Number(admin.uid),gid:Number(admin.gid),banned:false};
   const write=new YoWrite(env.DB,a), content=new YoContent(env.DB,a);
   const action=f.get('action'), status=f.get('status');
+  if(action==='editInfo')return infoAdminAction(env,f);
   if(action==='memberRegistration'||action==='memberState')return memberAdminAction(env,f);
   if(action==='createSpace'){
     const id=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds)});
@@ -233,6 +236,7 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
         return reply('',303,{Location:dest+'&saved=1'});
       }catch(e){
         const returnUrl=new URL('/yo-admin',url);
+        if(f.get('action')==='editInfo')returnUrl.searchParams.set('panel','info');
         if(f.get('action')==='memberRegistration'||f.get('action')==='memberState')returnUrl.searchParams.set('panel','members');
         const id=pos(f.get('space')),topic=pos(f.get('topic'));
         if(id)returnUrl.searchParams.set('space',String(id));

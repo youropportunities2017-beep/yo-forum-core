@@ -9,6 +9,8 @@ import type { Env } from './types/env';
 import { yoSetup } from './yo-setup';
 import { yoAdmin } from './yo-admin';
 import { yoMember } from './yo-members';
+import { yoRead } from './yo-read';
+import { yoInfo } from './yo-info';
 import { D1b } from './core/db';
 import { Cache } from './core/cache';
 import { edgeCache, setSwrDispatcher, shellCache } from './core/cache/edge';
@@ -506,15 +508,17 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === '/yo-admin') return yoAdmin(request, env);
     if (path === '/yo-member') return yoMember(request, env);
+    if (path === '/api/yo/info') return yoInfo(request, env);
+    if (path === '/api/yo/spaces' || /^\/api\/yo\/spaces\/[1-9][0-9]*\/(topics|messages)$/.test(path)) return yoRead(request, env);
     if (path === '/yo-setup') return env.YO_ADMIN_PASSWORD ? new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } }) : yoSetup(request, env);
-    // Public static demo only; member authentication is isolated to /yo-member.
+    // Public read-only shell; no member posting, private messaging or upstream APIs.
     if ((path === '/' || path === '/yo-community-demo.html') && request.method === 'GET') {
       return env.ASSETS.fetch(new Request(new URL('/yo-community-demo.html', request.url))).then((asset) => {
         const headers = new Headers(asset.headers);
         headers.set('Cache-Control', 'no-store');
         headers.set('X-Robots-Tag', 'noindex, nofollow');
         headers.set('X-Content-Type-Options', 'nosniff');
-        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-YWH+DxluY0aLD8faIuDJDdJj7kPJ2dvSuLGuEWuuWbQ='; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return new Response(asset.body, { status: asset.status, headers });
       });
     }
@@ -528,4 +532,5 @@ export default {
 };
 
 export { app };
+
 

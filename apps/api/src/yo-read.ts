@@ -1,8 +1,8 @@
 import type { Env } from './types/env';
 
-// Read-only alpha API. Mount explicitly only after release checks.
+// Read-only YO Alpha API. Exposes only public, published spaces and staff publications.
 // Never return account email, IP, roles or moderation records.
-const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' };
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers });
 }
@@ -34,7 +34,7 @@ export async function yoRead(request: Request, env: Env): Promise<Response> {
     const space = await db.prepare("SELECT id, kind FROM yo_spaces WHERE id = ? AND " + publicSpace).bind(id).first<{ id: number; kind: string }>();
     if (!space) return json({ error: 'Not found' }, 404);
     // Recursive CTE includes only published topics with published ancestors.
-    const visibleTopics = "WITH RECURSIVE visible(id, parent_id, depth, title, sort_order) AS (SELECT id, parent_id, depth, title, sort_order FROM yo_topics WHERE space_id = ? AND parent_id IS NULL AND depth = 1 AND status = 'published' UNION ALL SELECT t.id, t.parent_id, t.depth, t.title, t.sort_order FROM yo_topics t JOIN visible v ON t.parent_id = v.id AND t.depth = v.depth + 1 WHERE t.space_id = ? AND t.status = 'published' AND t.depth <= 3) ";
+    const visibleTopics = "WITH RECURSIVE visible(id, parent_id, depth, title, sort_order) AS (SELECT t.id, t.parent_id, t.depth, t.title, t.sort_order FROM yo_topics t JOIN yo_spaces s ON s.id=t.space_id WHERE t.space_id = ? AND s.status='published' AND s.visibility='public' AND t.parent_id IS NULL AND t.depth = 1 AND t.status = 'published' UNION ALL SELECT t.id, t.parent_id, t.depth, t.title, t.sort_order FROM yo_topics t JOIN visible v ON t.parent_id = v.id AND t.depth = v.depth + 1 WHERE t.space_id = ? AND t.status = 'published' AND t.depth <= 3) ";
     if (match[2] === 'topics') {
       if (space.kind !== 'topic_chat') return json({ error: 'Not found' }, 404);
       const rows = await db.prepare(visibleTopics + 'SELECT id, parent_id, depth, title, sort_order FROM visible WHERE id < ? ORDER BY id DESC LIMIT ?').bind(id, id, before, limit + 1).all<{ id: number }>();
@@ -49,7 +49,7 @@ export async function yoRead(request: Request, env: Env): Promise<Response> {
     } else if (rawTopic !== null) {
       return json({ error: 'Invalid topic' }, 400);
     }
-    const rows = await db.prepare(visibleTopics + "SELECT m.id, m.body, m.pinned, m.created_at, m.edited_at, CASE WHEN u.gid = 1 THEN 'YO Community' ELSE u.username END AS author FROM yo_messages m JOIN yo_spaces s ON s.id = m.space_id LEFT JOIN bbs_user u ON u.uid = m.author_uid WHERE m.space_id = ? AND s.visibility = 'public' AND s.status = 'published' AND m.status = 'published' AND m.id < ? AND ((? IS NULL AND m.topic_id IS NULL) OR (m.topic_id = ? AND m.topic_id IN (SELECT id FROM visible))) ORDER BY m.id DESC LIMIT ?").bind(id, id, id, before, topic, topic, limit + 1).all<{ id: number }>();
+    const rows = await db.prepare(visibleTopics + "SELECT m.id, m.body, m.pinned, m.created_at, m.edited_at, 'YO Community' AS author FROM yo_messages m JOIN yo_spaces s ON s.id = m.space_id JOIN bbs_user u ON u.uid = m.author_uid AND u.gid=1 AND u.ban_scope=0 WHERE m.space_id = ? AND s.visibility = 'public' AND s.status = 'published' AND m.status = 'published' AND m.id < ? AND ((? IS NULL AND m.topic_id IS NULL) OR (m.topic_id = ? AND m.topic_id IN (SELECT id FROM visible))) ORDER BY m.id DESC LIMIT ?").bind(id, id, id, before, topic, topic, limit + 1).all<{ id: number }>();
     return page(rows.results, limit);
   } catch {
     return json({ error: 'Service unavailable' }, 503);
@@ -59,3 +59,4 @@ function page<T extends { id: number }>(rows: T[], limit: number): Response {
   const items = rows.slice(0, limit);
   return json({ items, nextBefore: rows.length > limit ? items[items.length - 1]?.id ?? null : null });
 }
+

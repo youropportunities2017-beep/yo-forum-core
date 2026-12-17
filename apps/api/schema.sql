@@ -11,9 +11,9 @@
 --   pnpm --filter @freeidx/api db:apply && pnpm --filter @freeidx/api db:schema:dump
 -- 并把 migrations/ 与 schema.sql 一起提交。
 --
--- 对象统计：41 表 / 84 索引
+-- 对象统计：44 表 / 86 索引
 
--- ===== 表（41）=====
+-- ===== 表（44）=====
 CREATE TABLE bbs_ad_slot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position TEXT NOT NULL DEFAULT '',
@@ -466,6 +466,30 @@ CREATE TABLE bbs_vip_plan (
   gid INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE yo_member_accounts (
+  uid INTEGER PRIMARY KEY REFERENCES bbs_user(uid) ON DELETE CASCADE,
+  handle TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK(length(handle) BETWEEN 3 AND 24),
+  password_hash TEXT NOT NULL,
+  recovery_hash TEXT NOT NULL UNIQUE CHECK(length(recovery_hash)=64 AND recovery_hash NOT GLOB '*[^0-9a-f]*'),
+  state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','active','rejected','suspended')),
+  session_version INTEGER NOT NULL DEFAULT 0 CHECK(session_version>=0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE yo_member_sessions (
+  token_hash TEXT PRIMARY KEY CHECK(length(token_hash)=64 AND token_hash NOT GLOB '*[^0-9a-f]*'),
+  uid INTEGER NOT NULL REFERENCES yo_member_accounts(uid) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK(version>=0),
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE yo_member_settings (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  registration_open INTEGER NOT NULL DEFAULT 0 CHECK(registration_open IN (0,1))
+);
+
 CREATE TABLE yo_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   space_id INTEGER NOT NULL,
@@ -529,7 +553,7 @@ CREATE TABLE yo_topics (
   FOREIGN KEY(space_id, parent_id, parent_depth) REFERENCES yo_topics(space_id, id, depth)
 );
 
--- ===== 索引（84）=====
+-- ===== 索引（86）=====
 CREATE INDEX bbs_ad_slot_position ON bbs_ad_slot (position, enabled, sort);
 
 CREATE INDEX bbs_announcement_isshow ON bbs_announcement (isshow, aid);
@@ -689,6 +713,10 @@ CREATE INDEX bbs_v_apply_status ON bbs_v_apply (status, create_time);
 CREATE INDEX idx_card_redeemed_order ON bbs_card(redeemed_order_no);
 
 CREATE INDEX yo_log_space_idx ON yo_moderation_log(space_id, id);
+
+CREATE INDEX yo_member_sessions_uid_idx ON yo_member_sessions(uid,expires_at);
+
+CREATE INDEX yo_member_state_idx ON yo_member_accounts(state,uid);
 
 CREATE INDEX yo_messages_feed_idx ON yo_messages(space_id, topic_id, status, id);
 
