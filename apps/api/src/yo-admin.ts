@@ -1,3 +1,4 @@
+import { liveAdminAction } from './yo-live-admin';
 import { categories,categorySelect,categoryValue,categoryAdminPanel,categoryAdminAction,assignCategory } from './yo-directory';
 import { mediaPlaceholder } from './yo-media-placeholder';
 import type { Env } from './types/env';
@@ -152,7 +153,7 @@ async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promi
   }else{
     const s=await env.DB.prepare('SELECT id,title,description,kind,status,visibility,category_id FROM yo_spaces WHERE id=?').bind(id).first<SpaceRow>();
     if(!s)return page(heading+'<p class="error">Տարածքը չի գտնվել։</p>'+logout,404,n.header);
-    content='<h2>'+esc(s.title)+'</h2><p>'+esc(kindLabels[s.kind])+' · #'+id+'</p>'+
+    content='<h2>'+esc(s.title)+'</h2><p>'+esc(kindLabels[s.kind])+' · #'+id+'</p>'+(s.status==='published'&&s.visibility==='public'?'<p><a href="/?space='+id+'">Բացել համայնքը որպես ադմին</a></p>':'')+
       '<details><summary>Կարգավորումներ</summary>'+form(n.field,'editSpace','<label>Անվանում<input name="title" required maxlength="120" value="'+esc(s.title)+'"></label><label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3">'+esc(s.description)+'</textarea></label>'+mediaPlaceholder('community-photo')+'<button>Պահպանել</button>',id)+
       (s.status!=='archived'?form(n.field,'setSpaceCategory',categorySelect(categoryRows,s.category_id)+'<button>Պահպանել կատեգորիան</button>',id):'')+form(n.field,'setSpaceState','<label>Կարգավիճակ'+select('status',states,stateLabels,s.status)+'</label><label>Տեսանելիություն'+select('visibility',privacy,stateLabels,s.visibility)+'</label><button>Թարմացնել կարգավիճակը</button>',id)+'</details>';
     let topic:number|null=null,topicArchived=false;
@@ -290,5 +291,34 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
     return redirect(token,TTL);
   } catch {
     return login('Տեխնիկական սխալ։ Ստուգեք տվյալների բազայի կարգավորումները։',503);
+  }
+}
+
+// Separate authenticated context for the normal-looking community view. The
+// existing admin dashboard nonce is not rotated by browsing public pages.
+const LIVE_CSRF='__Host-yo_inline_csrf';
+export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
+  const json=(data:unknown,status=200,extra:Record<string,string>={})=>new Response(JSON.stringify(data),{status,headers:{
+    ...safeHeaders,'Content-Type':'application/json; charset=utf-8','Vary':'Cookie',...extra
+  }});
+  const url=new URL(req.url),secret=env.ADMIN_JWT_SECRET??env.JWT_SECRET;
+  if(url.protocol!=='https:'||!env.YO_ADMIN_PASSWORD||env.YO_ADMIN_PASSWORD.length<16||!secret||secret.length<32)return json({error:'Unavailable'},404);
+  try{
+    if(req.method!=='GET'&&req.method!=='POST')return json({error:'Method not allowed'},405);
+    const origin=req.headers.get('Origin'),site=req.headers.get('Sec-Fetch-Site');
+    if((origin&&origin!==url.origin)||(req.method==='POST'&&origin!==url.origin)||site==='cross-site'||site==='same-site')return json({error:'Forbidden'},403);
+    const a=await authenticated(req,env,secret);
+    if(!a)return json({error:'Authentication required'},401);
+    if(req.method==='GET'){
+      const nonce=randomHex();
+      return json({username:ACCOUNT,csrf:nonce,categories:(await categories(env)).filter(c=>c.enabled===1)},200,{'Set-Cookie':LIVE_CSRF+'='+nonce+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=600'});
+    }
+    const f=await readForm(req);if(!f)return json({error:'Invalid request'},400);
+    const nonce=getCookie(req,LIVE_CSRF)??'',offered=f.get('csrf')??'';
+    if(!/^[a-f0-9]{32}$/.test(nonce)||!await equal(nonce,offered))return json({error:'Refresh required'},403);
+    return json({ok:true,...await liveAdminAction(env,Number(a.uid),f)});
+  }catch(e){
+    const status=e instanceof YoWriteError||e instanceof GovernanceError?e.status:503;
+    return json({error:'Operation unavailable'},status);
   }
 }

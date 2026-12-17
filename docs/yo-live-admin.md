@@ -1,0 +1,8 @@
+# Live community administration and member participation
+
+- The existing protected YO admin login enables a live admin toolbar on public communities. Guests and ordinary members never receive an admin context or administration controls.
+- `GET /api/yo/admin-context` requires a valid current admin session; its response is not cacheable and supplies a separate short-lived CSRF nonce. Mutations use same-origin POST with that nonce, secure cookies, freshly verified account identity and scope checks.
+- Live controls publish in visible chats, topics and channels as Ադմին (YOAdmin), edit the administrator's own messages, pin/unpin or hide public messages, edit community title/description/category, hide/archive a community, and create/hide/archive visible topics. Advanced administration remains in the existing protected admin panel. There are no permanent deletion or upload controls.
+- Approved ordinary members can write immediately in a public chat or visible topic only while subscribed. Community owners retain their posting rights without requiring a subscription. The global member posting switch and account-state checks still apply. Subscription is checked inside the INSERT, so leaving immediately prevents further ordinary posts. Other users can read public messages. Channel posting remains limited to authorized channel publishers and existing moderation workflow.
+- No new migration beyond the category/subscription migration 1005. Apply outstanding migrations before deploying this version; do not reseed.
+- Campaigns and advertising are separate future features, not part of this change.

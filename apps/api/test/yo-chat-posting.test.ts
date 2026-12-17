@@ -7,7 +7,8 @@ import { composePanel, submitMessage, submitReport, moderateAction, ModerationEr
 import { memberSpaceLists, memberSpacesPanel, requestSpace, reviewSpaceRequest } from '../src/yo-ownership';
 import { assignCategory, categories, categoryAdminAction, changeSubscription, subscriptionPanel, subscriptionsPanel } from '../src/yo-directory';
 import { mediaPlaceholder } from '../src/yo-media-placeholder';
-import { YoWrite } from '../src/yo-write';
+import { liveAdminAction } from '../src/yo-live-admin';
+import { YoWrite, YoWriteError } from '../src/yo-write';
 import { yoRead } from '../src/yo-read';
 
 type Binding = string | number | null;
@@ -46,9 +47,11 @@ function fixture() {
 }
 
 it('publishes active owners and members directly in visible chats and topics; channels still require review',async()=>{
-  const {db,post,states}=fixture();
+  const {db,env:fixtureEnv,post,states}=fixture();
   try{
     await post(2,1);
+    await changeSubscription(fixtureEnv,3,new URLSearchParams({space:'1',operation:'join'}));
+    await changeSubscription(fixtureEnv,3,new URLSearchParams({space:'2',operation:'join'}));
     await post(3,1);
     await post(3,2,1);
     await post(2,3);
@@ -83,6 +86,7 @@ it('keeps old drafts private and chat posts usable when the per-user channel dra
 it('keeps reports and scoped moderation working for directly published chats',async()=>{
   const {db,env,post,states}=fixture();
   try{
+    await changeSubscription(env,3,new URLSearchParams({space:'1',operation:'join'}));
     await post(3,1);
     const before=await yoRead(new Request('https://example.invalid/api/yo/spaces/1/messages'),env);
     assert.equal(before.status,200);
@@ -211,5 +215,80 @@ it('counts only actual unique active subscriptions and does not expose member id
     assert.doesNotMatch(list,/Chat/);
     await changeSubscription(env,3,action(1,'leave'));
     assert.equal(db.prepare('SELECT COUNT(*) n FROM yo_subscriptions').get()?.n,0);
+  }finally{db.close();}
+});
+
+it('allows ordinary approved members to post only in joined chats and removes writing access immediately on leave',async()=>{
+  const {db,env,post,states}=fixture();
+  try{
+    const url=new URL('https://example.invalid/yo-member?view=compose&space=1');
+    assert.match(await composePanel(env,url,'',3),/Միանալ \/ Բաժանորդագրվել/);
+    await assert.rejects(post(3,1),ModerationError);
+    await assert.rejects(post(3,2,1),ModerationError);
+    await changeSubscription(env,3,new URLSearchParams({space:'1',operation:'join'}));
+    assert.match(await composePanel(env,url,'',3),/Հրապարակել հաղորդագրությունը/);
+    await post(3,1);
+    await assert.rejects(post(3,2,1),ModerationError);
+    await changeSubscription(env,3,new URLSearchParams({space:'2',operation:'join'}));
+    await post(3,2,1);
+    await assert.rejects(post(3,2,3),ModerationError);
+    await changeSubscription(env,3,new URLSearchParams({space:'1',operation:'leave'}));
+    await assert.rejects(post(3,1),ModerationError);
+    await post(2,1); // owner exception
+    await assert.rejects(post(3,3),ModerationError);
+    assert.deepEqual(states(),['published','published','published']);
+  }finally{db.close();}
+});
+
+it('live admin posts publicly as YOAdmin in public chats, channels and visible topics only',async()=>{
+  const {db,env,states}=fixture();
+  const action=(uid:number,space:number,topic?:number)=>liveAdminAction(env,uid,new URLSearchParams({action:'publish',space:String(space),body:'Admin message',...(topic?{topic:String(topic)}:{})}));
+  try{
+    for(const [uid,space,topic] of [[2,1,undefined],[3,1,undefined],[1,4,undefined],[1,5,undefined],[1,2,3],[1,2,99],[1,2,undefined],[1,1,1]] as const)await assert.rejects(action(uid,space,topic),YoWriteError);
+    await action(1,1);await action(1,3);await action(1,2,1);
+    assert.deepEqual(states(),['published','published','published']);
+    const response=await yoRead(new Request('https://example.invalid/api/yo/spaces/1/messages'),env);
+    const data=await response.json() as {items:{author:string;is_admin:number}[]};
+    assert.equal(data.items[0]?.author,'Ադմին (YOAdmin)');
+    assert.equal(data.items[0]?.is_admin,1);
+    db.exec('UPDATE bbs_user SET ban_scope=1 WHERE uid=1');
+    await assert.rejects(action(1,1),YoWriteError);
+  }finally{db.close();}
+});
+
+it('live admin moderation is scoped and cannot rewrite another author',async()=>{
+  const {db,env,post}=fixture();
+  const action=(name:string,space:number,extra:Record<string,string>={})=>liveAdminAction(env,1,new URLSearchParams({action:name,space:String(space),...extra}));
+  try{
+    await post(2,1);
+    await action('publish',1,{body:'Admin message'});
+    await assert.rejects(action('editMessage',1,{message:'1',body:'forged'}),YoWriteError);
+    await assert.rejects(action('hideMessage',3,{message:'1'}),YoWriteError);
+    await action('pinMessage',1,{message:'1',pinned:'1'});
+    assert.equal(db.prepare('SELECT pinned FROM yo_messages WHERE id=1').get()?.pinned,1);
+    await action('editMessage',1,{message:'2',body:'Updated'});
+    assert.equal(db.prepare('SELECT body FROM yo_messages WHERE id=2').get()?.body,'Updated');
+    await action('hideMessage',1,{message:'1'});
+    assert.equal(db.prepare('SELECT status FROM yo_messages WHERE id=1').get()?.status,'hidden');
+  }finally{db.close();}
+});
+
+it('live admin can set category, edit and hide a community, and manage visible topics',async()=>{
+  const {db,env}=fixture();
+  const action=(name:string,space:number,extra:Record<string,string>={})=>liveAdminAction(env,1,new URLSearchParams({action:name,space:String(space),...extra}));
+  try{
+    const root=await action('createTopic',2,{title:'New topic'});
+    assert.ok(root.topic);
+    const child=await action('createTopic',2,{title:'New child',topic:String(root.topic)});
+    assert.equal(db.prepare('SELECT parent_id FROM yo_topics WHERE id=?').get(child.topic)?.parent_id,root.topic);
+    await action('hideTopic',2,{topic:String(root.topic)});
+    await assert.rejects(action('publish',2,{topic:String(child.topic),body:'Not visible'}),YoWriteError);
+    await action('editCommunity',1,{title:'New title',description:'Description'});
+    await action('category',1,{category:'2'});
+    assert.equal(db.prepare('SELECT title FROM yo_spaces WHERE id=1').get()?.title,'New title');
+    assert.equal(db.prepare('SELECT category_id FROM yo_spaces WHERE id=1').get()?.category_id,2);
+    await action('hideCommunity',1);
+    assert.equal(db.prepare('SELECT visibility FROM yo_spaces WHERE id=1').get()?.visibility,'private');
+    await assert.rejects(action('publish',1,{body:'Hidden'}),YoWriteError);
   }finally{db.close();}
 });
