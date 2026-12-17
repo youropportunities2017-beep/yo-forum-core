@@ -1,0 +1,5 @@
+# Cloudflare member sign-in compatibility
+
+The previous 600,000-round PBKDF2 setting exceeded the native Workers Web Crypto compatibility limit. New member passwords use a versioned, randomly salted PBKDF2-SHA256 hash with 100,000 rounds and an HMAC-SHA256 pre-hash derived from the existing signing secret with a member-password-specific domain prefix. Do not rotate the signing secret without planning account recovery; recovery codes are stored independently and remain usable. Existing legacy member hashes are rejected gracefully, not recomputed using unsupported iteration counts; valid previously issued recovery codes can be used to change to the supported format. A failed registration before the DB write creates no account.
+
+Only authentication data is changed. No schema migration or reset is needed. Error logs emit the operation category and exception class only, without supplied values. The local integration test simulated the native 100,000-round limit and covered registration, login, recovery, old hash recovery, session revocation and staff/member isolation. Verify with a test account in the deployed Worker before enabling public registration.

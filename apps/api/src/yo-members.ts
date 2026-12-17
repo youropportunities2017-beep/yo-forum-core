@@ -5,7 +5,12 @@ import { hasModeratorRole, composePanel, reportPanel, moderationPanel, submitMes
 const path='/yo-member';
 const TOKEN='__Host-yo_member_session';
 const NONCE='__Host-yo_member_csrf';
-const ITERATIONS=600_000;
+// workerd supports at most 100k native PBKDF2 iterations. Pre-hash with a
+// domain-separated server secret to protect against database-only compromise.
+const ITERATIONS=100_000;
+const PASSWORD_PREFIX='yo2$';
+const MEMBER_FORMAT=/^yo2\$pbkdf2\$sha256\$100000\$[a-f0-9]{32}\$[a-f0-9]{64}$/;
+
 const SESSION_TTL=86_400;
 const enc=new TextEncoder();
 type State='pending'|'active'|'rejected'|'suspended';
@@ -17,6 +22,20 @@ const now=()=>Math.floor(Date.now()/1000);
 const hex=(b:Uint8Array)=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 const random=(bytes:number)=>hex(crypto.getRandomValues(new Uint8Array(bytes)));
 async function digest(v:string){return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(v))));}
+async function pepperedPassword(secret:string,password:string):Promise<string>{
+  // The prefix separates this HMAC use from tokens and the rate-limit HMAC.
+  const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return hex(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('yo_member_password_v2\u0000'+password))));
+}
+async function hashMemberPassword(secret:string,password:string):Promise<string>{
+  return PASSWORD_PREFIX+await hashPassword(await pepperedPassword(secret,password),ITERATIONS);
+}
+async function verifyMemberPassword(secret:string,password:string,stored:string|undefined):Promise<boolean>{
+  const valid=typeof stored==='string'&&MEMBER_FORMAT.test(stored);
+  const dummy='pbkdf2$sha256$100000$'+'0'.repeat(32)+'$'+'0'.repeat(64);
+  const check=await verifyClientPassword(await pepperedPassword(secret,password),valid?stored!.slice(PASSWORD_PREFIX.length):dummy,'');
+  return valid&&check.ok;
+}
 function esc(v:unknown):string{return String(v??'').replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]??c));}
 function cookie(req:Request,name:string):string{return (req.headers.get('Cookie')??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1)??'';}
 function setCookie(name:string,value:string,maxAge:number){return name+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+maxAge;}
@@ -103,11 +122,11 @@ async function memberToolPage(env:Env,m:Member,url:URL,notice=''){
   }catch{return memberPage(env,m,'Գործողությունն անհասանելի է։');}
 }
 
-const DUMMY='pbkdf2$sha256$600000$'+'0'.repeat(32)+'$'+'0'.repeat(64);
 export async function yoMember(req:Request,env:Env):Promise<Response>{
   const secret=env.ADMIN_JWT_SECRET??env.JWT_SECRET;
   if(!env.YO_ADMIN_PASSWORD||env.YO_ADMIN_PASSWORD.length<16||!secret||secret.length<32)return raw('Not found',404);
   const url=new URL(req.url);if(url.protocol!=='https:')return raw('HTTPS required',403);
+  let diagnostic='initial';
   try{
     if(req.method==='GET'){
       const view=url.searchParams.get('view');
@@ -122,6 +141,7 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
     const nonce=cookie(req,NONCE);if(!/^[a-f0-9]{32}$/.test(nonce)||!equal(nonce,f.get('csrf')??''))return login('Թարմացրեք էջը և նորից փորձեք։',403);
     const ip=req.headers.get('CF-Connecting-IP')??'unknown';
     const action=f.get('action');
+    diagnostic=action==='register'||action==='login'||action==='recover'||action==='logout'?'member:'+action:'member:other';
     if(action==='logout'){
       const token=cookie(req,TOKEN);if(/^[a-f0-9]{64}$/.test(token))await env.DB.prepare('DELETE FROM yo_member_sessions WHERE token_hash=?').bind(await digest(token)).run();
       return redirect(path,'',0);
@@ -146,7 +166,7 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       if(taken)return await registration(env,'Այս օգտանունը հասանելի չէ։ Ընտրեք այլ օգտանուն։',409);
       const pending=await env.DB.prepare("SELECT COUNT(*) n FROM yo_member_accounts WHERE state='pending'").first<{n:number}>();
       if(Number(pending?.n??50)>=50)return await registration(env,'Գրանցումն առայժմ անհասանելի է։ Փորձեք ավելի ուշ։',409);
-      const code=random(16), hash=await hashPassword(p,ITERATIONS), rec=await digest(code), ts=now();
+      const code=random(16), hash=await hashMemberPassword(secret,p), rec=await digest(code), ts=now();
       // Internal upstream identity uses non-deliverable email and unusable upstream password.
       // D1 batch is transactional; pending cap and opening switch are rechecked inside the write.
       const internal='yo_member_'+random(16);
@@ -164,10 +184,8 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       if(!h||!p||p.length>256)return login('Մուտքի տվյալները սխալ են։',401);
       if(!await throttle(env,secret,'login-handle',h,900,8))return login('Չափազանց շատ փորձեր։ Փորձեք ավելի ուշ։',429);
       const m=await env.DB.prepare("SELECT a.uid,a.handle,a.state,a.session_version,a.password_hash,a.recovery_hash FROM yo_member_accounts a JOIN bbs_user u ON u.uid=a.uid WHERE a.handle=? AND a.state IN ('pending','active') AND u.gid=6 AND u.ban_scope=0").bind(h).first<SecretMember>();
-      const stored=m?.password_hash;
-      const valid=typeof stored==='string'&&/^pbkdf2\$sha256\$600000\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(stored);
-      const verified=await verifyClientPassword(p,valid?(stored??DUMMY):DUMMY,'');
-      if(!m||!valid||!verified.ok)return login('Մուտքի տվյալները սխալ են կամ հաշիվը հասանելի չէ։',401);
+      const verified=await verifyMemberPassword(secret,p,m?.password_hash);
+      if(!m||!verified)return login('Մուտքի տվյալները սխալ են կամ հաշիվը հասանելի չէ։ Անհրաժեշտության դեպքում օգտագործեք վերականգնման կոդը։',401);
       const token=random(32), tokenHash=await digest(token), ts=now();
       const writes=await env.DB.batch([
         env.DB.prepare('DELETE FROM yo_member_sessions WHERE uid=? AND (expires_at<=? OR version<(SELECT session_version FROM yo_member_accounts WHERE uid=?))').bind(m.uid,ts,m.uid),
@@ -184,7 +202,7 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       const old=await digest(code);
       const m=await env.DB.prepare("SELECT a.uid,a.handle,a.state,a.session_version FROM yo_member_accounts a JOIN bbs_user u ON u.uid=a.uid WHERE a.recovery_hash=? AND a.state IN ('pending','active') AND u.gid=6 AND u.ban_scope=0").bind(old).first<Member>();
       if(!m)return recoverPage('Կոդը սխալ է կամ այլևս չի գործում։',400);
-      const newCode=random(16), newHash=await digest(newCode), passHash=await hashPassword(p,ITERATIONS);
+      const newCode=random(16), newHash=await digest(newCode), passHash=await hashMemberPassword(secret,p);
       const changes=await env.DB.batch([
         env.DB.prepare("UPDATE yo_member_accounts SET password_hash=?,recovery_hash=?,session_version=session_version+1,updated_at=? WHERE uid=? AND recovery_hash=? AND state IN ('pending','active') AND EXISTS(SELECT 1 FROM bbs_user WHERE uid=? AND gid=6 AND ban_scope=0)").bind(passHash,newHash,now(),m.uid,old,m.uid),
         env.DB.prepare('DELETE FROM yo_member_sessions WHERE uid=? AND EXISTS(SELECT 1 FROM yo_member_accounts WHERE uid=? AND recovery_hash=?)').bind(m.uid,m.uid,newHash)
@@ -193,7 +211,7 @@ export async function yoMember(req:Request,env:Env):Promise<Response>{
       return saved(m.handle,newCode,false);
     }
     return raw('Invalid action',400);
-  }catch{return login('Տեխնիկական խնդիր։ Փորձեք ավելի ուշ։',503);}
+  }catch(e){console.error('YO member operation failed',diagnostic,e instanceof Error?e.name:'UnknownError');return login('Տեխնիկական խնդիր։ Փորձեք ավելի ուշ։',503);}
 }
 export class MemberAdminError extends Error{}
 function adminForm(nonce:string,action:string,inner:string){return '<form method="post" action="/yo-admin">'+nonce+hidden('action',action)+inner+'</form>';}
