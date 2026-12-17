@@ -11,6 +11,7 @@ export interface Env {
   SITE_URL?: string;
   JWT_SECRET?: string;
   YO_SETUP_SECRET?: string;
+  YO_ADMIN_PASSWORD?: string;
   /** 后台轨独立签名密钥（T3-3）；缺省回退 JWT_SECRET */
   ADMIN_JWT_SECRET?: string;
   TURNSTILE_SECRET?: string;
@@ -20,3 +21,4 @@ export interface Env {
    */
   SECRETS_MASTER_KEY?: string;
 }
+
