@@ -9,7 +9,7 @@ const enc = new TextEncoder();
 const safeHeaders = {
   'Cache-Control': 'no-store',
   'Content-Type': 'text/html; charset=utf-8',
-  'Referrer-Policy': 'no-referrer',
+  'Referrer-Policy': 'same-origin',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'X-Robots-Tag': 'noindex, nofollow',
@@ -20,8 +20,15 @@ const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, '0')).
 const randomHex = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 const stamp = () => Math.floor(Date.now() / 1000);
 const cookie = (value: string, age: number) => `admin_at=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
-function getCookie(req: Request): string | undefined {
-  return (req.headers.get('Cookie') ?? '').split(';').map(x => x.trim()).find(x => x.startsWith('admin_at='))?.slice(9);
+function getCookie(req: Request, name='admin_at'): string | undefined {
+  return (req.headers.get('Cookie') ?? '').split(';').map(x => x.trim()).find(x => x.startsWith(name+'='))?.slice(name.length+1);
+}
+const CSRF_COOKIE='__Host-yo_admin_csrf';
+function formNonce(): {field:string; header:Record<string,string>} {
+  const value=randomHex();
+  return {field:`<input type="hidden" name="csrf" value="${value}">`,header:{
+    'Set-Cookie': `${CSRF_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=600`
+  }};
 }
 function reply(body: string, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(body, { status, headers: { ...safeHeaders, ...extra } });
@@ -29,11 +36,12 @@ function reply(body: string, status = 200, extra: Record<string, string> = {}): 
 function redirect(value: string, age: number): Response {
   return reply('', 303, { Location: '/yo-admin', 'Set-Cookie': cookie(value, age) });
 }
-function page(content: string, status = 200): Response {
-  return reply(`<!doctype html><html lang="hy"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Community · Admin</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f9;color:#182b43;font:16px/1.55 system-ui,sans-serif}header{background:#173d75;color:#fff;padding:20px;font-weight:700}main{max-width:560px;margin:24px auto;padding:0 16px}.card{background:#fff;border:1px solid #dce5ef;border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 12px}p{margin:8px 0;color:#526781}input,button{font:inherit;width:100%;padding:12px;border:1px solid #c6d4e5;border-radius:10px;margin:6px 0}button{background:#2459a6;color:white;font-weight:650;cursor:pointer}a{color:#2459a6}.ok{color:#08764d}.error{color:#a43434}</style><body><header>YO Community · Admin</header><main><section class="card">${content}</section></main></body></html>`, status);
+function page(content: string, status = 200, extra: Record<string,string> = {}): Response {
+  return reply(`<!doctype html><html lang="hy"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Community · Admin</title><style>*{box-sizing:border-box}body{margin:0;background:#eef3f9;color:#182b43;font:16px/1.55 system-ui,sans-serif}header{background:#173d75;color:#fff;padding:20px;font-weight:700}main{max-width:560px;margin:24px auto;padding:0 16px}.card{background:#fff;border:1px solid #dce5ef;border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 12px}p{margin:8px 0;color:#526781}input,button{font:inherit;width:100%;padding:12px;border:1px solid #c6d4e5;border-radius:10px;margin:6px 0}button{background:#2459a6;color:white;font-weight:650;cursor:pointer}a{color:#2459a6}.ok{color:#08764d}.error{color:#a43434}</style><body><header>YO Community · Admin</header><main><section class="card">${content}</section></main></body></html>`, status, extra);
 }
 function login(message = '', status = 200): Response {
-  return page(`<h1>Ադմինիստրատորի մուտք</h1><p>Մուտք գործեք պաշտպանված գաղտնաբառով։</p>${message ? '<p class="error">'+message+'</p>' : ''}<form method="post" action="/yo-admin"><label>Գաղտնաբառ<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label><button type="submit">Մուտք</button></form>`, status);
+  const nonce=formNonce();
+  return page(`<h1>Ադմինիստրատորի մուտք</h1><p>Մուտք գործեք պաշտպանված գաղտնաբառով։</p>${message ? '<p class="error">'+message+'</p>' : ''}<form method="post" action="/yo-admin">${nonce.field}<label>Գաղտնաբառ<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label><button type="submit">Մուտք</button></form>`, status, nonce.header);
 }
 async function equal(a: string, b: string): Promise<boolean> {
   const [x,y] = await Promise.all([a,b].map(s => crypto.subtle.digest('SHA-256', enc.encode(s)).then(h => new Uint8Array(h))));
@@ -79,12 +87,13 @@ async function authenticated(req: Request, env: Env, signing: string): Promise<A
   return validAdmin(admin) && Number(admin.uid)===token.uid && Number(admin.token_version)===token.tv ? admin : null;
 }
 async function dashboard(env: Env, admin: Admin): Promise<Response> {
+  const nonce=formNonce();
   let counts='Համայնքի բովանդակության կառավարումը դեռ չի միացվել։';
   try {
     const r=await env.DB.prepare('SELECT COUNT(*) AS n FROM yo_spaces').first<{n:number}>();
     if(r) counts='Համայնքի տարածքներ՝ '+Number(r.n);
   }catch { /* No public/API opening while schema is under review. */ }
-  return page(`<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։</p><p>YOAdmin · Հաշիվ #${Number(admin.uid)}</p><p>${counts}</p><p>Այս փուլում ակտիվ է միայն պաշտպանված ադմին մուտքը։</p><a href="/">Բացել համայնքի նախադիտումը</a><form method="post" action="/yo-admin"><input type="hidden" name="action" value="logout"><button>Ելք</button></form>`);
+  return page(`<h1>Կառավարման կենտրոն</h1><p class="ok">Մուտքը հաջողվեց։</p><p>YOAdmin · Հաշիվ #${Number(admin.uid)}</p><p>${counts}</p><p>Այս փուլում ակտիվ է միայն պաշտպանված ադմին մուտքը։</p><a href="/">Բացել համայնքի նախադիտումը</a><form method="post" action="/yo-admin">${nonce.field}<input type="hidden" name="action" value="logout"><button>Ելք</button></form>`,200,nonce.header);
 }
 
 export async function yoAdmin(req: Request, env: Env): Promise<Response> {
@@ -100,8 +109,15 @@ export async function yoAdmin(req: Request, env: Env): Promise<Response> {
       return existing ? dashboard(env,existing) : login();
     }
     if(req.method!=='POST') return reply('Method not allowed',405);
-    if(req.headers.get('Origin')!==url.origin) return reply('Forbidden',403);
+    // Some mobile webviews omit Origin or send null. A cross-origin request
+    // with an explicit origin is still rejected, and every POST must prove
+    // possession of the fresh same-site, host-only form nonce.
+    const origin=req.headers.get('Origin');
+    const fetchSite=req.headers.get('Sec-Fetch-Site');
+    if((origin && origin!=='null' && origin!==url.origin) || fetchSite==='cross-site' || fetchSite==='same-site') return reply('Forbidden',403);
     const f=await readForm(req);if(!f) return reply('Invalid request',400);
+    const nonce=getCookie(req,CSRF_COOKIE)??'', offered=f.get('csrf')??'';
+    if(!/^[a-f0-9]{32}$/.test(nonce)||offered.length!==32||!await equal(nonce,offered))return login('Թարմացրեք մուտքի էջը և նորից փորձեք։',403);
     if(f.get('action')==='logout'){
       const existing=await authenticated(req,env,signing);
       if(existing) await env.DB.prepare('UPDATE bbs_user SET token_version=token_version+1 WHERE uid=? AND token_version=?').bind(existing.uid,existing.token_version).run();
