@@ -33,7 +33,7 @@ export function bootstrapRoutes(): Hono<ReadEnv> {
       // 60s 读穿缓存：本接口是热点，不能每次 bootstrap 都去解密一次 secret。
       remember(cache, 'email:on', async () => (await getEmailProvider(c.env, db, cache)) !== null),
     ]);
-    const visible = forumListAccessFilter(forumlist, viewer.gid, grouplist);
+    const visible = forumListAccessFilter(forumlist, viewer.gid, grouplist, 'allowread', viewer.uid);
     const nodes = Object.values(visible)
       .sort(forumRankCompare)
       .map((f) => ({

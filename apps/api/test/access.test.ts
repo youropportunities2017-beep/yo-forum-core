@@ -251,3 +251,24 @@ describe('resolveGroupUpgrade（user_update_group：posts+threads 落区间换�
     expect(resolveGroupUpgrade(ctx(20, 101), 50, 0)).toBeNull(); // n=50 恰为边界
   });
 });
+
+describe('individual community access', () => {
+  it('only accepted members of the specific forum can read or write; membership data is never returned by lists', () => {
+    const memberlist = { 20: { allowread: 1, allowthread: 1, allowpost: 1 } };
+    const forums = {
+      9: { fid: 9, accesson: 1, membership_on: 1, moduids: '', memberlist },
+      10: { fid: 10, accesson: 1, membership_on: 1, moduids: '', memberlist: {} },
+    };
+    const c = { uid: 20, gid: 101, forumlist: forums, grouplist };
+    expect(forumAccessUser(c, 9, 'allowread')).toBe(true);
+    expect(forumAccessUser(c, 9, 'allowpost')).toBe(true);
+    expect(forumAccessUser(c, 9, 'allowattach')).toBe(false);
+    expect(forumAccessUser(c, 10, 'allowread')).toBe(false);
+    expect(forumAccessUser({ ...c, uid: 21 }, 9, 'allowread')).toBe(false);
+    expect(forumAccessUser({ ...c, uid: 0, gid: 0 }, 9, 'allowread')).toBe(false);
+    const list = forumListAccessFilter(forums, 101, grouplist, 'allowread', 20);
+    expect(Object.keys(list)).toEqual(['9']);
+    expect(list[9]?.memberlist).toBeUndefined();
+    expect(forumListAccessFilter(forums, 101, grouplist, 'allowread', 21)).toEqual({});
+  });
+});

@@ -33,6 +33,7 @@ import { authRoutes } from './modules/auth/routes';
 import { writeRoutes } from './modules/write/routes';
 import { attachRoutes } from './modules/attach/routes';
 import { myRoutes } from './modules/my/routes';
+import { communityMembershipRoutes } from './modules/community/membership';
 import { noticeRoutes } from './modules/notice/routes';
 import { pointsRoutes } from './modules/points/routes';
 import { creditsRoutes } from './modules/credits/routes';
@@ -222,6 +223,7 @@ app.route('/', attachRoutes());
 app.route('/', myRoutes());
 // 消息系统（huux_notice）：我的消息列表/已读/删除
 app.route('/', noticeRoutes());
+app.route('/', communityMembershipRoutes());
 // M5 会员积分（T5-1）：GET /api/me/points 余额+流水分页
 app.route('/', pointsRoutes());
 // 积分交易（tt_credits）：付费主题购买/购买记录/积分面板/兑换/转账/变动记录/已购

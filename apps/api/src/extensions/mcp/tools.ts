@@ -169,7 +169,7 @@ async function loadModeration(
 
 async function forumList(_args: Record<string, unknown>, ctx: McpCallCtx): Promise<McpToolResult> {
   const { forumlist, grouplist } = await loadAccess(ctx.db, ctx.cache, ctx.principal.uid, ctx.principal.gid);
-  const visible = forumListAccessFilter(forumlist, ctx.principal.gid, grouplist, 'allowread');
+  const visible = forumListAccessFilter(forumlist, ctx.principal.gid, grouplist, 'allowread', ctx.principal.uid);
   const list = Object.values(visible)
     .map((f) => ({
       fid: Number(f.fid),

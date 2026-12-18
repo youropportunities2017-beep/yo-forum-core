@@ -420,7 +420,7 @@ export function threadRoutes(): Hono<ReadEnv> {
       loadGrouplist(cache, db),
       loadViewer(cache, db, c),
     ]);
-    const visible = forumListAccessFilter(forumlist, viewer.gid, grouplist);
+    const visible = forumListAccessFilter(forumlist, viewer.gid, grouplist, 'allowread', viewer.uid);
     const list = Object.values(visible)
       .map((f) => ({ fid: f.fid, briefI18n: normNameI18n(f.brief_i18n) }))
       .filter((f) => Object.keys(f.briefI18n).length > 0);

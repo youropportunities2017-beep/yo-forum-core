@@ -28,6 +28,8 @@ export interface ForumForAccess {
   accesson: number;
   moduids: string; // 逗号分隔
   accesslist?: Record<number, Partial<AccessRow>>; // gid -> 行（accesson=1 时必需）
+  membership_on?: number;
+  memberlist?: Record<number, Partial<AccessRow>>; // internal active uid -> per-forum permissions; never serialize
   /** 审核位（thread_check/post_check/edit_check，tt_check 的 forum 矩阵）；索引签名供 checkOrNot 泛化查询 */
   [perm: string]: number | string | Record<number, Partial<AccessRow>> | undefined;
 }
@@ -62,7 +64,10 @@ export function forumAccessUser(
   const forum = ctx.forumlist[fid];
   if (!forum) return false; // fid 不在 forumlist → FALSE
   const group = ctx.grouplist[ctx.gid];
-  if (forum.accesson) {
+  if (forum.membership_on && ctx.gid !== GroupId.ADMIN) {
+    return ctx.uid > 0 && ctx.gid >= GroupId.LEVEL1 && !!(group?.[perm] && forum.memberlist?.[ctx.uid]?.[perm]);
+  }
+  if (forum.accesson || forum.membership_on) {
     return !!(group?.[perm] && forum.accesslist?.[ctx.gid]?.[perm]);
   }
   return !!group?.[perm];
@@ -96,11 +101,12 @@ export function forumListAccessFilter<T extends ForumForAccess>(
   gid: number,
   grouplist: Record<number, GroupForAccess>,
   perm: GroupPerm = 'allowread',
+  uid = 0,
 ): Record<number, T> {
   const out: Record<number, T> = {};
   if (gid === GroupId.ADMIN) {
     for (const [fid, f] of Object.entries(forumlist))
-      out[+fid] = { ...f, accesslist: undefined } as T;
+      out[+fid] = { ...f, accesslist: undefined, memberlist: undefined } as T;
     return out;
   }
   const group = grouplist[gid];
@@ -110,11 +116,13 @@ export function forumListAccessFilter<T extends ForumForAccess>(
      * 只判矩阵会让「组全局拒绝、矩阵行允许」的版块出现在版块列表里，点进去却 403，
      * 口径不一致且泄露私有版块元数据。
      */
-    const okRow = forum.accesson
-      ? !!(group?.[perm] && forum.accesslist?.[gid]?.[perm])
-      : !!group?.[perm];
+    const okRow = forum.membership_on
+      ? uid > 0 && gid >= GroupId.LEVEL1 && !!(group?.[perm] && forum.memberlist?.[uid]?.[perm])
+      : forum.accesson
+        ? !!(group?.[perm] && forum.accesslist?.[gid]?.[perm])
+        : !!group?.[perm];
     if (!okRow) continue;
-    const { accesslist: _drop, ...rest } = forum;
+    const { accesslist: _drop, memberlist: _members, ...rest } = forum;
     out[+fid] = rest as T;
   }
   return out;
@@ -133,7 +141,7 @@ export function threadListAccessFilter<T extends { fid: number }>(
   return rows.filter((t) => {
     const forum = ctx.forumlist[t.fid];
     if (!forum) return false;
-    if (!forum.accesson) return true;
+    if (!forum.accesson && !forum.membership_on) return true;
     return forumAccessUser(ctx, t.fid, 'allowread');
   });
 }
@@ -149,7 +157,7 @@ export function postListAccessFilter<T extends { tid: number }>(
     if (!th) return false;
     const forum = ctx.forumlist[th.fid];
     if (!forum) return false;
-    if (!forum.accesson) return true;
+    if (!forum.accesson && !forum.membership_on) return true;
     return forumAccessUser(ctx, th.fid, 'allowread');
   });
 }

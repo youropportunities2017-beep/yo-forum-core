@@ -33,6 +33,7 @@ import { posInt } from '../../../lib/params';
 import { fileToPngDataUrlResize } from '../../../lib/image';
 import { md5Hex } from '@freeidx/shared';
 import { Avatar } from '../../../components/Avatar';
+import { CommunityMemberships } from '../../../components/CommunityMemberships';
 import { Icon } from '../../../components/icons';
 import { FollowUserList } from '../../../components/FollowUserList';
 import { Pagination } from '../../../components/Pagination';
@@ -589,7 +590,7 @@ export function MePage() {
         ) : section === 'ranklist' ? (
           <RanklistSection active={section === 'ranklist'} />
         ) : section === 'notices' ? (
-          <NoticesSection active={section === 'notices'} />
+          <><CommunityMemberships /><NoticesSection active={section === 'notices'} /></>
         ) : section === 'purchased' ? (
           <PurchasedSection active={section === 'purchased'} />
         ) : section === 'credits' ? (

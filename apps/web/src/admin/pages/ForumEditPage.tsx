@@ -18,6 +18,7 @@ import { CONTENT_LANGS, CONTENT_LANG_NATIVE_NAMES, FORUM_LANG_UNRESTRICTED, Grou
 import { createForum, getForums, updateForum, uploadForumIcon, deleteForumIcon } from '../api';
 import type { AccessInput, ForumInput, GroupFullRow } from '../types';
 import { NameI18nModal } from '../NameI18nModal';
+import { CommunityMembershipAdmin } from './CommunityMembershipAdmin';
 import { useAdminT } from '../t';
 import { useGroupName } from '../../lib/i18n';
 import { useAdminAction } from '../use-action';
@@ -414,6 +415,8 @@ export function ForumEditPage() {
           </LinkButton>
         </SubmitRow>
       </Card>
+
+      {!isNew && q.data?.forums.some((f) => f.fid === routeFid && f.accesson === 1) && <CommunityMembershipAdmin fid={routeFid} />}
 
       <NameI18nModal
         open={i18nField !== null}

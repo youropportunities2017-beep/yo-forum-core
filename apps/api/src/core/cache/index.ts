@@ -93,6 +93,10 @@ export class Cache {
     private readonly now: () => number = () => Math.floor(Date.now() / 1000),
   ) {}
 
+  get communityMembershipPilot(): boolean {
+    return this.env.COMMUNITY_MEMBERSHIP_PILOT === '1';
+  }
+
   async get<T>(key: string): Promise<T | null> {
     const policy = policyFor(key);
     const now = this.now();
