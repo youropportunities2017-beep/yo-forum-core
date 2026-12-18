@@ -163,6 +163,7 @@ CREATE TABLE bbs_forum_member (
   FOREIGN KEY (fid) REFERENCES bbs_forum(fid) ON DELETE CASCADE,
   FOREIGN KEY (uid) REFERENCES bbs_user(uid) ON DELETE CASCADE
 );
+DELETE FROM sqlite_sequence;
 
 CREATE TABLE bbs_group (
   gid INTEGER PRIMARY KEY,
@@ -333,7 +334,6 @@ CREATE TABLE bbs_runtime (
   k TEXT PRIMARY KEY,
   v INTEGER NOT NULL DEFAULT 0
 );
-DELETE FROM sqlite_sequence;
 
 CREATE TABLE bbs_session (
   sid TEXT PRIMARY KEY,
