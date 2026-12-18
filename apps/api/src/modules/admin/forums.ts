@@ -194,6 +194,10 @@ export function adminForumRoutes(): Hono<ReadEnv> {
     const fid = Number(r?.fid ?? 0);
     if (!fid) throw new AppError(Code.SYSTEM_ERROR, t('admin.forumCreateFailed'));
     const access = normAccess(b.access);
+    // A newly restricted forum created without a matrix is closed by default, not open to all members.
+    if (as01(b.accesson) && !access.length) {
+      access.push({ gid: GroupId.ADMIN, allowread: 1, allowthread: 1, allowpost: 1, allowattach: 1, allowdown: 1 });
+    }
     if (access.length) await db.batch(access.map((a) => accessStmt(db, fid, a)));
     await cache.del('forumlist');
     return ok(c, t('common.created'), { data: { fid } });

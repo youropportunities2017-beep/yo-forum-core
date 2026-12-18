@@ -109,6 +109,20 @@ describe('版块管理 CRUD（T3-5）', () => {
     expect(acc?.params).toEqual([5, 3, 1, 0, 1, 0, 0]);
   });
 
+  it('creates a closed community with administrator-only access when no permissions are supplied', async () => {
+    const { env, calls } = makeEnv();
+    const res = await app.request(
+      '/api/admin/forums',
+      { method: 'POST', headers: writeHeaders(await token()), body: JSON.stringify({ name: 'Closed community', accesson: 1 }) },
+      env as never,
+    );
+    expect((await jsonOf(res)).code).toBe(Code.OK);
+    const forum = calls.find((c) => /INSERT INTO bbs_forum \(name/.test(c.sql));
+    expect(forum?.params[4]).toBe(1);
+    const grants = calls.filter((c) => /INSERT OR REPLACE INTO bbs_forum_access/.test(c.sql));
+    expect(grants.map((c) => c.params)).toEqual([[5, 1, 1, 1, 1, 1, 1]]);
+  });
+
   it('POST：未提交 icon_show → 按默认「显示」落库（0029）', async () => {
     const { env, calls } = makeEnv();
     const res = await app.request(

@@ -12,9 +12,9 @@
  *  - 游客（gid=0）不进矩阵：服务端 normAccess 丢弃 gid<=0，游客权限由用户组自身的 allowread 决定。
  */
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { CONTENT_LANGS, CONTENT_LANG_NATIVE_NAMES, FORUM_LANG_UNRESTRICTED, type ContentLang } from '@freeidx/shared';
+import { CONTENT_LANGS, CONTENT_LANG_NATIVE_NAMES, FORUM_LANG_UNRESTRICTED, GroupId, type ContentLang } from '@freeidx/shared';
 import { createForum, getForums, updateForum, uploadForumIcon, deleteForumIcon } from '../api';
 import type { AccessInput, ForumInput, GroupFullRow } from '../types';
 import { NameI18nModal } from '../NameI18nModal';
@@ -26,7 +26,6 @@ import {
   Alert,
   Button,
   Card,
-  Checkbox,
   ErrorState,
   Field,
   Input,
@@ -87,6 +86,8 @@ export function ForumEditPage() {
   const navigate = useNavigate();
   const routeFid = Number(useParams().fid ?? 0);
   const isNew = !routeFid;
+  const [searchParams] = useSearchParams();
+  const startClosed = isNew && searchParams.get('visibility') === 'closed';
   const q = useQuery({ queryKey: ['admin', 'forums'], queryFn: getForums });
 
   const [form, setForm] = useState<ForumInput | null>(null);
@@ -100,10 +101,12 @@ export function ForumEditPage() {
   useEffect(() => {
     if (!q.data || form) return;
     if (isNew) {
-      setForm({ ...EMPTY });
-      // 新版块默认给所有真实用户组全开（默认建表口径），管理员可再收紧
+      setForm({ ...EMPTY, accesson: startClosed ? 1 : 0 });
+      // Public forums ignore the matrix. A new closed forum must start with no access for ordinary groups.
       const seed: Matrix = {};
-      for (const g of q.data.groups.filter(usableGroup)) seed[g.gid] = Object.fromEntries(PERM_KEYS.map((p) => [p.key, 1]));
+      for (const g of q.data.groups.filter(usableGroup)) {
+        seed[g.gid] = Object.fromEntries(PERM_KEYS.map((p) => [p.key, g.gid === GroupId.ADMIN ? 1 : 0]));
+      }
       setMatrix(seed);
       return;
     }
@@ -135,7 +138,7 @@ export function ForumEditPage() {
       seed[g.gid] = Object.fromEntries(PERM_KEYS.map((p) => [p.key, Number(a?.[p.key as keyof AccessInput] ?? 0)]));
     }
     setMatrix(seed);
-  }, [q.data, form, isNew, routeFid]);
+  }, [q.data, form, isNew, routeFid, startClosed]);
 
   /** 图标选图即传（与列表页同一上传语义，编辑页提供同等入口）；isNew 无 fid 先保存再传 */
   const onIconFile = async (file: File | undefined) => {
@@ -301,10 +304,18 @@ export function ForumEditPage() {
           <Input value={form.moduids ?? ''} onChange={(e) => set('moduids', e.target.value)} placeholder="3,17" />
         </Field>
 
+        <Field label="Community visibility" htmlFor="f-visibility">
+          <Select id="f-visibility" value={String(form.accesson ?? 0)} onChange={(e) => set('accesson', e.target.value === '1' ? 1 : 0)}>
+            <option value="0">Public — standard site permissions</option>
+            <option value="1">Closed — selected user groups only</option>
+          </Select>
+          {form.accesson === 1 && (
+            <p className="mt-2 text-xs text-muted-2">
+              Only explicitly permitted groups can read or participate. Guests are excluded. New closed communities start with administrator access only; grant other groups access deliberately below.
+            </p>
+          )}
+        </Field>
         <Field label={t('user_privilege', '用户权限')}>
-          <p className="mb-[1rem]">
-            <Checkbox checked={form.accesson === 1} onChange={(v) => set('accesson', v ? 1 : 0)} label={t('enable', '启用')} />
-          </p>
           <PermissionMatrix
             groups={groups.map((g) => ({ gid: g.gid, name: gn(g.gid, g.name) }))}
             perms={PERM_KEYS.map((p) => ({ key: p.key, label: t(p.labelKey) }))}
