@@ -2,7 +2,7 @@
  * SEO 核心保底（§16.4，不可停用）：
  *  - robots.txt 装配引擎：核心基线 + 插件片段有序合并去重
  *  - PageMeta 构造（契约 ⑤ 上下文：路由类型 + 实体数据 + setting 源）
- *  - 爬虫预渲染分发：Cache API 前置 → R2 seo/{tid}.html → 模板串兜底（请求期 CPU≈0）
+ *  - 爬虫预渲染分发：D1 public access check → R2 seo/{tid}.html → public-only template（请求期 CPU≈0）
  * sitemap/JSON-LD/OG/.htm 301 归 seo 插件（extensions/seo.ts）。
  */
 import { Hono } from 'hono';
@@ -22,7 +22,7 @@ import {
 } from '@freeidx/shared';
 import type { D1b } from '../../core/db';
 import type { Cache } from '../../core/cache';
-import { BOT_HTML_TTL, SHARED_UA, edgeLookup, edgeStore, isPersonalRequest, maybeCtx } from '../../core/cache/edge';
+import { SHARED_UA, edgeLookup, edgeStore, isPersonalRequest, maybeCtx } from '../../core/cache/edge';
 import { loadSetting } from '../../core/loaders';
 import { createApiT } from '../../core/i18n';
 import { getExtensions } from '../../core/extensions';
@@ -31,6 +31,7 @@ import type { ExtensionsRuntime } from '../../core/extensions/registry';
 import { classifyUserAgent, matchPolicyCrawler, pageRoute } from '../../core/crawler';
 import { canonicalBase } from '../../core/site';
 import { redactPaidBlocks, stripPaidMarkers } from '../shared';
+import { PUBLIC_THREAD_PREDICATE } from './public';
 import type { Env } from '../../types/env';
 
 type ReadEnv = { Bindings: Env; Variables: { db: D1b; cache: Cache; runlevel: number } };
@@ -174,7 +175,7 @@ async function buildFallback(
         ok: number;
         content_buy: number;
       }>(
-        'SELECT subject,username,create_date,posts,ok,content_buy FROM bbs_thread WHERE tid = ?',
+        `SELECT subject,username,create_date,posts,ok,content_buy FROM bbs_thread WHERE tid = ? AND ${PUBLIC_THREAD_PREDICATE}`,
       )
       .bind(tid)
       .first<{
@@ -219,7 +220,7 @@ async function buildFallback(
     };
     const f = await db
       .prepare<ForumSeoRow>(
-        'SELECT name,brief,seo_title,seo_keywords,name_i18n,brief_i18n,seo_title_i18n,seo_keywords_i18n FROM bbs_forum WHERE fid = ?',
+        `SELECT name,brief,seo_title,seo_keywords,name_i18n,brief_i18n,seo_title_i18n,seo_keywords_i18n FROM bbs_forum WHERE fid = ? AND ${PUBLIC_THREAD_PREDICATE}`,
       )
       .bind(fid)
       .first<ForumSeoRow>();
@@ -231,7 +232,7 @@ async function buildFallback(
     const seoKeywords = forumNameOf(f.seo_keywords, normNameI18n(f.seo_keywords_i18n), setting.lang);
     const rows = await db
       .prepare<{ tid: number; subject: string }>(
-        'SELECT tid,subject FROM bbs_thread WHERE fid = ? AND ok = 1 ORDER BY last_date DESC LIMIT 50',
+        `SELECT tid,subject FROM bbs_thread WHERE fid = ? AND ok = 1 AND ${PUBLIC_THREAD_PREDICATE} ORDER BY last_date DESC LIMIT 50`,
       )
       .bind(fid)
       .all();
@@ -255,7 +256,7 @@ async function buildFallback(
     if (!u) return null;
     const rows = await db
       .prepare<{ tid: number; subject: string }>(
-        'SELECT tid,subject FROM bbs_thread WHERE uid = ? AND ok = 1 ORDER BY tid DESC LIMIT 50',
+        `SELECT tid,subject FROM bbs_thread WHERE uid = ? AND ok = 1 AND ${PUBLIC_THREAD_PREDICATE} ORDER BY tid DESC LIMIT 50`,
       )
       .bind(uid)
       .all();
@@ -266,7 +267,7 @@ async function buildFallback(
 
   // index
   const rows = await db
-    .prepare<{ tid: number; subject: string }>('SELECT tid,subject FROM bbs_thread WHERE ok = 1 ORDER BY last_date DESC LIMIT 50')
+    .prepare<{ tid: number; subject: string }>(`SELECT tid,subject FROM bbs_thread WHERE ok = 1 AND ${PUBLIC_THREAD_PREDICATE} ORDER BY last_date DESC LIMIT 50`)
     .all();
   const meta = newPageMeta('index', rt, setting);
   if (route.page && route.page > 1) meta.noindex = true; // 分页 noindex 保底（§16.2）
@@ -277,7 +278,7 @@ async function buildFallback(
 
 /**
  * 爬虫预渲染分发（核心管线，seo 插件的 head 贡献在此被消费）：
- * searchbot + 页面路径 → Cache API → R2 seo/{tid}.html → 模板串兜底；异常回落 SPA 壳（next()）。
+ * searchbot + page route → fresh public visibility check → R2 or filtered HTML；异常回落 SPA 壳（next()）。
  * 名单内 AI 爬虫（POLICY_CRAWLERS）额外先过一道插件策略闸门：被后台关掉者在此 403。
  */
 type PrerenderCtx = {
@@ -321,12 +322,7 @@ export function prerender() {
         if (await runExtMiddlewares(c, rt)) return;
         if (uaClass !== 'searchbot') return next(); // 放行的 AI 爬虫：照旧不给正文，回落 SPA 壳
       }
-      // Cache API 前置：命中即出，插件中间件/D1/KV/R2 全部不触达（仅自定义域下真正生效，否则恒 miss）
-      const hit = await edgeLookup(c.req.url, 'searchbot');
-      if (hit) {
-        c.res = hit;
-        return;
-      }
+      // Never serve cached crawler bodies: public-to-private changes must take effect immediately.
       if (!rt) {
         rt = await getExtensions(cache, db);
         // 插件中间件先接管（契约 ①）：名单外搜索爬虫走的仍是这条原路径
@@ -334,15 +330,17 @@ export function prerender() {
       }
       // thread 预渲染产物：R2 get（I/O 不计 CPU）
       if (route.kind === 'thread' && route.id) {
+        // Validate the current thread and forum directly in D1 before reading any stored HTML.
+        const allowed = await db.prepare(`SELECT tid FROM bbs_thread WHERE tid = ? AND ok = 1 AND ${PUBLIC_THREAD_PREDICATE}`).bind(route.id).first();
+        if (!allowed) return next();
         const key = `seo/${route.id}.html`;
         const r2 = c.env.FILES as unknown as { get?: (k: string) => Promise<{ text: () => Promise<string> } | null> };
         const obj = await r2.get?.(key);
         if (obj) {
           const html = await obj.text();
           c.res = new Response(html, {
-            headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' },
+            headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' },
           });
-          edgeStore(c.req.url, 'searchbot', html, BOT_HTML_TTL, maybeCtx(c));
           return;
         }
       }
@@ -351,9 +349,8 @@ export function prerender() {
       await rt.bus.emit('render:head', fb.meta);
       const html = renderFallbackHtml(fb.meta, fb.body);
       c.res = new Response(html, {
-        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' },
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' },
       });
-      edgeStore(c.req.url, 'searchbot', html, BOT_HTML_TTL, maybeCtx(c));
       return;
     } catch (err) {
       console.warn('[seo] prerender fallback failed:', err);

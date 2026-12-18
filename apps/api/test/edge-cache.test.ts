@@ -44,6 +44,7 @@ function rules(): SqlRule[] {
     { test: /FROM bbs_session WHERE sid/, first: { uid: 1, last_date: Math.floor(Date.now() / 1000) } },
     { test: /FROM bbs_user WHERE uid/, first: { uid: 1, gid: 1, username: 'admin', token_version: 0 } },
     { test: /FROM bbs_group/, rows: [GUEST_GROUP, MEMBER_GROUP] },
+    { test: /^SELECT f\.fid, f\.name, f\.brief FROM bbs_forum/, rows: [FORUM_OPEN] },
     { test: /FROM bbs_forum ORDER BY/, rows: [FORUM_OPEN] },
     { test: /bbs_forum_access/, rows: [] },
     { test: /bbs_thread_top/, rows: [] },
@@ -53,7 +54,7 @@ function rules(): SqlRule[] {
     { test: /FROM bbs_post WHERE tid = \?/, rows: [] },
     { test: /FROM bbs_thread ORDER BY last_date DESC LIMIT 50/, rows: [{ tid: 2, subject: '你好世界' }] },
     // sitemap.xml 的主题清单（全站最大的单条扫描：1000 行）
-    { test: /FROM bbs_thread WHERE ok = 1 ORDER BY last_date DESC LIMIT 1000/, rows: [{ tid: 2, last_date: 1700000002 }] },
+    { test: /FROM bbs_thread WHERE ok = 1 AND fid IN .*ORDER BY last_date DESC LIMIT 1000/, rows: [{ tid: 2, last_date: 1700000002 }] },
     // llms.txt 的精华主题清单
     { test: /FROM bbs_thread WHERE digest > 0/, rows: [{ tid: 2, subject: '你好世界' }] },
     /* 右栏用户榜（/api/rank/users）：公共只读，无 viewer 维度 */
@@ -424,15 +425,15 @@ describe('边缘缓存：robots.txt / llms.txt（同值文档，AI 爬虫高频�
     expect(second.source.calls.length).toBe(0);
   });
 
-  it('llms.txt 首次落缓存，二次 HIT 不再查精华主题', async () => {
+  it('llms.txt always reads current public threads and is not shared-cacheable', async () => {
     const first = await hit('/llms.txt');
     expect(first.res.status).toBe(200);
     expect(await first.res.text()).toContain('# FreeIDX');
-    expect(first.source.calls.some((c) => /FROM bbs_thread WHERE digest > 0/.test(c.sql))).toBe(true);
-
+    expect(first.source.calls.some((c) => /FROM bbs_thread WHERE digest > 0.*membership_on = 0/.test(c.sql))).toBe(true);
+    expect(first.res.headers.get('cache-control')).toBe('private, no-store');
     const second = await hit('/llms.txt', {}, envFor());
-    expect(second.res.headers.get('x-edge-cache')).toBe('HIT');
-    expect(second.source.calls.some((c) => /FROM bbs_thread WHERE digest > 0/.test(c.sql))).toBe(false);
+    expect(second.source.calls.some((c) => /FROM bbs_thread WHERE digest > 0.*membership_on = 0/.test(c.sql))).toBe(true);
+    expect(freshEntries()).toHaveLength(0);
   });
 
   it('带登录轨 Cookie（站长自查）跳过读缓存，保证配置变更当场可见', async () => {
@@ -443,49 +444,29 @@ describe('边缘缓存：robots.txt / llms.txt（同值文档，AI 爬虫高频�
   });
 });
 
-describe('边缘缓存：sitemap.xml', () => {
-  it('首次落缓存（含 1000 行主题扫描），二次 HIT 不再触发扫描与版块读穿', async () => {
-    const first = await hit('/sitemap.xml');
-    expect(first.res.status).toBe(200);
-    expect(first.res.headers.get('content-type')).toContain('application/xml');
-    const xml = await first.res.text();
-    expect(xml).toContain('<loc>http://localhost/</loc>');
-    expect(xml).toContain('<loc>http://localhost/thread/2</loc>');
-    expect(first.source.calls.some((c) => /FROM bbs_thread WHERE ok = 1/.test(c.sql))).toBe(true);
-
-    // 缓存副本与响应头口径一致：application/xml（非默认 HTML）+ max-age=3600
-    expect(freshEntries().length).toBe(1);
-    const stored = Array.from(edge.entries.values())[0]!;
-    const storedHeaders = new Headers(stored.headers);
-    expect(storedHeaders.get('content-type')).toContain('application/xml');
-    expect(storedHeaders.get('cache-control')).toBe('public, max-age=3600');
-
-    const second = await hit('/sitemap.xml', {}, envFor());
-    expect(second.res.headers.get('x-edge-cache')).toBe('HIT');
-    expect(await second.res.text()).toContain('<loc>http://localhost/thread/2</loc>');
-    // 命中即出：全站最大的那条扫描 + forumlist/grouplist 读穿都不再发生
-    expect(second.source.calls.some((c) => /FROM bbs_thread WHERE ok = 1/.test(c.sql))).toBe(false);
-    expect(second.source.calls.some((c) => /FROM bbs_forum ORDER BY/.test(c.sql))).toBe(false);
-  });
-
-  it('人类与爬虫共用同一份（全站同值文档，键不按 UA 区分）', async () => {
-    await hit('/sitemap.xml');
-    const bot = await hit('/sitemap.xml', BOT, envFor());
-    expect(bot.res.headers.get('x-edge-cache')).toBe('HIT');
-    expect(freshEntries().length).toBe(1);
+describe('sitemap privacy', () => {
+  it('rechecks public visibility instead of reusing a stale shared sitemap', async () => {
+    for (const headers of [{}, BOT]) {
+      const result = await hit('/sitemap.xml', headers, envFor());
+      expect(result.res.status).toBe(200);
+      expect(result.res.headers.get('content-type')).toContain('application/xml');
+      expect(result.res.headers.get('cache-control')).toBe('private, no-store');
+      expect(await result.res.text()).toContain('<loc>http://localhost/thread/2</loc>');
+      expect(result.source.calls.some((c) => /FROM bbs_thread WHERE ok = 1.*membership_on = 0/.test(c.sql))).toBe(true);
+      expect(freshEntries()).toHaveLength(0);
+    }
   });
 });
 
 describe('边缘缓存：爬虫预渲染前置', () => {
-  it('爬虫 HTML 首次 MISS 落缓存，二次 HIT 不再查库', async () => {
-    const first = await hit('/thread/2', BOT);
-    expect(await first.res.text()).toContain('你好世界');
-    expect(first.source.calls.some((c) => /FROM bbs_thread/.test(c.sql))).toBe(true);
-    expect(freshEntries().length).toBe(1);
-
-    const second = await hit('/thread/2', BOT, envFor());
-    expect(await second.res.text()).toContain('你好世界');
-    expect(second.source.calls.some((c) => /FROM bbs_thread/.test(c.sql))).toBe(false);
+  it('crawler HTML rechecks thread visibility on each request', async () => {
+    for (let i = 0; i < 2; i++) {
+      const result = await hit('/thread/2', BOT, envFor());
+      expect(await result.res.text()).toContain('你好世界');
+      expect(result.source.calls.some((c) => /FROM bbs_thread.*membership_on = 0/.test(c.sql))).toBe(true);
+      expect(result.res.headers.get('cache-control')).toBe('private, no-store');
+      expect(freshEntries()).toHaveLength(0);
+    }
   });
 
   it('人类请求不吃爬虫条目（UA 分类进键）', async () => {

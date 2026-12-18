@@ -314,6 +314,7 @@ export function ForumListPage() {
                           <span className="size-5 shrink-0" aria-hidden="true" />
                         )}
                         <Input value={r.name} placeholder={t('forum_name', '名称')} onChange={(e) => patch(r.fid, { name: e.target.value })} />
+                        {r.accesson === 1 && <span className="shrink-0 rounded bg-muted px-2 py-1 text-xs text-muted-2">Closed</span>}
                       </div>
                     </td>
                     {/* 版块名多语言（0027）：点开弹窗逐语言填名称，前台按站点语言取词 */}
@@ -405,7 +406,10 @@ export function ForumListPage() {
             </tbody>
           </table>
         </div>
-        <p className="mb-4 mt-3">
+        <p className="mb-4 mt-3 flex flex-wrap gap-2">
+          <Button variant="default" onClick={() => navigate('/admin/forums/new?visibility=closed')}>
+            Create closed community
+          </Button>
           <Button variant="default" onClick={addRow}>
             [+]
             {t('add_new_line', '增加一行')}

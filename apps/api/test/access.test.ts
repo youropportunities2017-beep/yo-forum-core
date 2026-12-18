@@ -77,6 +77,24 @@ const ctx = (uid: number, gid: number): AccessCtx => ({
   grouplist,
 });
 
+describe('closed community default', () => {
+  it('allows only the explicitly granted administrator group and hides threads from other groups', () => {
+    const matrix = { 1: { allowread: 1, allowthread: 1, allowpost: 1, allowattach: 1, allowdown: 1 } };
+    const privateForums = { 9: { fid: 9, accesson: 1, moduids: '', accesslist: matrix } };
+    const context = (uid: number, gid: number) => ({ uid, gid, forumlist: privateForums, grouplist });
+    const thread = [{ fid: 9, tid: 1 }];
+    for (const gid of [0, 101, 102, 103]) {
+      const c = context(gid, gid);
+      expect(forumAccessUser(c, 9, 'allowread')).toBe(false);
+      expect(forumAccessUser(c, 9, 'allowpost')).toBe(false);
+      expect(forumListAccessFilter(privateForums, gid, grouplist)[9]).toBeUndefined();
+      expect(threadListAccessFilter(c, thread)).toEqual([]);
+    }
+    expect(forumAccessUser(context(1, 1), 9, 'allowread')).toBe(true);
+    expect(forumAccessUser(context(1, 1), 9, 'allowpost')).toBe(true);
+  });
+});
+
 describe('forumAccessUser（accesson 双与判定）', () => {
   it('fid 不存在恒拒绝', () => {
     expect(forumAccessUser(ctx(1, 1), 999, 'allowread')).toBe(false);
@@ -231,5 +249,26 @@ describe('resolveGroupUpgrade（user_update_group：posts+threads 落区间换�
 
   it('边界值不落入任何开区间 → 不换组（creditsfrom<n<creditsto）', () => {
     expect(resolveGroupUpgrade(ctx(20, 101), 50, 0)).toBeNull(); // n=50 恰为边界
+  });
+});
+
+describe('individual community access', () => {
+  it('only accepted members of the specific forum can read or write; membership data is never returned by lists', () => {
+    const memberlist = { 20: { allowread: 1, allowthread: 1, allowpost: 1 } };
+    const forums = {
+      9: { fid: 9, accesson: 1, membership_on: 1, moduids: '', memberlist },
+      10: { fid: 10, accesson: 1, membership_on: 1, moduids: '', memberlist: {} },
+    };
+    const c = { uid: 20, gid: 101, forumlist: forums, grouplist };
+    expect(forumAccessUser(c, 9, 'allowread')).toBe(true);
+    expect(forumAccessUser(c, 9, 'allowpost')).toBe(true);
+    expect(forumAccessUser(c, 9, 'allowattach')).toBe(false);
+    expect(forumAccessUser(c, 10, 'allowread')).toBe(false);
+    expect(forumAccessUser({ ...c, uid: 21 }, 9, 'allowread')).toBe(false);
+    expect(forumAccessUser({ ...c, uid: 0, gid: 0 }, 9, 'allowread')).toBe(false);
+    const list = forumListAccessFilter(forums, 101, grouplist, 'allowread', 20);
+    expect(Object.keys(list)).toEqual(['9']);
+    expect(list[9]?.memberlist).toBeUndefined();
+    expect(forumListAccessFilter(forums, 101, grouplist, 'allowread', 21)).toEqual({});
   });
 });

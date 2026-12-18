@@ -7,12 +7,11 @@
  * 精华帖全文开放：通过 llms.txt「精华」目录入口暴露（§16.3 line 910）；正文全文仍由核心 searchbot 预渲染统一供给，
  * geo 不重复实现预渲染（§16.4「正文/JSON-LD 唯一归属」原则，插件零依赖）。
  */
-import { loadSetting, loadForumlist, loadGrouplist } from '../core/loaders';
+import { loadSetting } from '../core/loaders';
 import { canonicalBase } from '../core/site';
-import { forumListAccessFilter } from '../core/access';
+import { PUBLIC_FORUM_ROWS_SQL, PUBLIC_THREAD_PREDICATE } from '../modules/seo/public';
 import type { D1b } from '../core/db';
 import type { Cache } from '../core/cache';
-import { SHARED_UA, edgeLookup, edgeStore, isPersonalRequest, maybeCtx } from '../core/cache/edge';
 import { localizedSetting, type ExtSchema } from '@freeidx/shared';
 import type { ExtensionApi, ExtensionModule } from '../core/extensions/registry';
 import { L } from '../core/i18n';
@@ -234,9 +233,6 @@ export function aiCrawlerRobots(aiBots: Record<string, unknown>): string[] {
 
 const esc = (s: string): string => s.replace(/[\[\]()]/g, (ch) => `\\${ch}`).replace(/\r?\n/g, ' ');
 
-/** llms.txt 边缘缓存 TTL（与响应头 max-age 一致） */
-const LLMS_TTL = 3600;
-
 function makeLlmsHandler(contentLicense: string) {
   return async (c: unknown): Promise<Response> => {
     const ctx = c as {
@@ -244,27 +240,20 @@ function makeLlmsHandler(contentLicense: string) {
       env: { SITE_URL?: string };
       req: { url: string; raw: { headers: { get: (name: string) => string | null } } };
     };
-    // 边缘缓存前置：llms.txt 是全站同值文档、且是 AI 爬虫（GPTBot/CCBot/ClaudeBot 等）的回访入口文件 ——
-    // 命中即省掉 setting/forumlist/grouplist 读穿与那条 100 条精华主题扫描。
-    // 带登录轨 Cookie 的请求（站长自查）跳过读缓存；无 Cache API 环境恒 miss，退化为原链路。
-    if (!isPersonalRequest(ctx.req.raw.headers)) {
-      const hit = await edgeLookup(ctx.req.url, SHARED_UA);
-      if (hit) return hit;
-    }
+    // Always use current public visibility, never a shared stale document.
     const db = ctx.get('db') as D1b;
     const cache = ctx.get('cache') as Cache;
-    const [setting, forumlist, grouplist] = await Promise.all([
+    const [setting, forums] = await Promise.all([
       loadSetting(cache, db),
-      loadForumlist(cache, db),
-      loadGrouplist(cache, db),
+      db.prepare<{ fid: number; name: string; brief: string }>(PUBLIC_FORUM_ROWS_SQL).all(),
     ]);
     // llms.txt 的链接同样用主域名（后台「站点网址」优先，SITE_URL 兜底，最后回落当前请求域）
     const base = canonicalBase(ctx, setting);
-    const visible = forumListAccessFilter(forumlist, 0, grouplist);
+    const visible = forums.results;
     const digest = await db
       .prepare<{ tid: number; subject: string }>(
         // tt_check：仅列出已过审主题（ok=1）
-        'SELECT tid,subject FROM bbs_thread WHERE digest > 0 AND ok = 1 ORDER BY digest DESC, tid DESC LIMIT 100',
+        `SELECT tid,subject FROM bbs_thread WHERE digest > 0 AND ok = 1 AND ${PUBLIC_THREAD_PREDICATE} ORDER BY digest DESC, tid DESC LIMIT 100`,
       )
       .all();
 
@@ -275,7 +264,7 @@ function makeLlmsHandler(contentLicense: string) {
     if (intro) out.push(`> ${intro.replace(/\r?\n/g, ' ')}`, '');
 
     out.push('## Forums', '');
-    for (const f of Object.values(visible)) {
+    for (const f of visible) {
       out.push(`- [${esc(f.name)}](${base}/forum/${f.fid}): ${esc(f.brief || '')}`);
     }
     out.push('');
@@ -293,12 +282,11 @@ function makeLlmsHandler(contentLicense: string) {
     );
 
     const body = out.join('\n') + '\n';
-    edgeStore(ctx.req.url, SHARED_UA, body, LLMS_TTL, maybeCtx(c), 'text/plain; charset=utf-8');
     return new Response(body, {
       status: 200,
       headers: {
         'content-type': 'text/plain; charset=utf-8',
-        'cache-control': `public, max-age=${LLMS_TTL}`,
+        'cache-control': 'private, no-store',
       },
     });
   };

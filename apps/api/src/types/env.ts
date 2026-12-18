@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Isolated admission-flow pilot; disabled by default pending privacy and moderation review. */
+  COMMUNITY_MEMBERSHIP_PILOT?: string;
   CACHE: KVNamespace;
   FILES: R2Bucket;
   /** 合并部署：前端 SPA 产物（wrangler.toml [assets] binding） */

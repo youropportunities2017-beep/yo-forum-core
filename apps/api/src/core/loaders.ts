@@ -108,7 +108,7 @@ export function forumRankCompare<T extends { rank: number; fid: number }>(a: T, 
 
 /** 版块树 + access 矩阵（一次组装进缓存，命中零 D1——§7 forumlist 行） */
 export async function loadForumlist(cache: Cache, db: D1b): Promise<Record<number, ForumRow>> {
-  return remember(cache, 'forumlist', async () => {
+  const base = await remember(cache, 'forumlist', async () => {
     const [forums, access] = await Promise.all([
       db.prepare<ForumRow>(`SELECT ${FORUM_COLS} FROM bbs_forum ORDER BY rank ASC, fid ASC`).all(),
       db
@@ -138,6 +138,20 @@ export async function loadForumlist(cache: Cache, db: D1b): Promise<Record<numbe
     }
     return out;
   });
+  // Only the request-local projection contains active membership. Revocations must not wait on a shared cache TTL.
+  if (!cache.communityMembershipPilot || !Object.values(base).some((f) => f.membership_on)) return base;
+  if (cache.hasLoaded('forumMembershipProjection')) return cache.getLoaded<Record<number, ForumRow>>('forumMembershipProjection');
+  const out = { ...base };
+  for (const f of Object.values(base)) if (f.membership_on) out[f.fid] = { ...f, memberlist: {} };
+  const members = await db.prepare<{ fid: number; uid: number }>(
+    "SELECT m.fid,m.uid FROM bbs_forum_member m JOIN bbs_forum f ON f.fid=m.fid JOIN bbs_user u ON u.uid=m.uid WHERE m.state='active' AND f.membership_on=1 AND f.accesson=1 AND u.ok=1 AND u.gid>=100",
+  ).all();
+  for (const m of members.results) {
+    const f = out[m.fid];
+    if (f?.memberlist) f.memberlist[m.uid] = { allowread: 1, allowthread: 1, allowpost: 1 };
+  }
+  cache.putLoaded('forumMembershipProjection', out);
+  return out;
 }
 
 /** kv.setting 存储沿用 snake 键（后台/迁移数据兼容），DTO 归一化为 camelCase */

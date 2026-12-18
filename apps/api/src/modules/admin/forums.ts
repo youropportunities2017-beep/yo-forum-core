@@ -115,7 +115,7 @@ function normForumLang(v: unknown, parentFid: number): string {
 async function assertValidParent(db: D1b, t: ApiT, parentFid: number): Promise<void> {
   if (parentFid === 0) return;
   const r = await db
-    .prepare<{ c: number }>('SELECT COUNT(*) AS c FROM bbs_forum WHERE fid = ? AND parent_fid = 0')
+    .prepare<{ c: number }>('SELECT COUNT(*) AS c FROM bbs_forum WHERE fid = ? AND parent_fid = 0 AND membership_on = 0')
     .bind(parentFid)
     .first<{ c: number }>();
   if (!Number(r?.c)) throw new AppError(Code.VALIDATION_ERROR, t('admin.forumParentInvalid'));
@@ -140,7 +140,7 @@ export function adminForumRoutes(): Hono<ReadEnv> {
        与前台同一排序口径（rank 升序），后台表格保存后可见真实展示顺序 */
     const forums = Object.values(forumlist)
       .sort(forumRankCompare)
-      .map((f) => ({
+      .map(({ memberlist: _members, ...f }) => ({
         ...f,
         name_i18n: normForumNameI18n(f.name_i18n),
         /* 0028：简介 / 公告 / SEO 标题 / SEO 关键词多语言，与名称同一结构 */
@@ -194,6 +194,10 @@ export function adminForumRoutes(): Hono<ReadEnv> {
     const fid = Number(r?.fid ?? 0);
     if (!fid) throw new AppError(Code.SYSTEM_ERROR, t('admin.forumCreateFailed'));
     const access = normAccess(b.access);
+    // A newly restricted forum created without a matrix is closed by default, not open to all members.
+    if (as01(b.accesson) && !access.length) {
+      access.push({ gid: GroupId.ADMIN, allowread: 1, allowthread: 1, allowpost: 1, allowattach: 1, allowdown: 1 });
+    }
     if (access.length) await db.batch(access.map((a) => accessStmt(db, fid, a)));
     await cache.del('forumlist');
     return ok(c, t('common.created'), { data: { fid } });
@@ -237,7 +241,13 @@ export function adminForumRoutes(): Hono<ReadEnv> {
     if ('rank' in b) put('rank', Number.isFinite(Number(b.rank)) ? Math.trunc(Number(b.rank)) : 0);
     if ('brief' in b) put('brief', String(b.brief ?? ''));
     if ('announcement' in b) put('announcement', String(b.announcement ?? ''));
-    if ('accesson' in b) put('accesson', as01(b.accesson));
+    if ('accesson' in b) {
+      if (!as01(b.accesson)) {
+        const mode = await db.prepare<{ membership_on: number }>('SELECT membership_on FROM bbs_forum WHERE fid = ?').bind(fid).first();
+        if (mode?.membership_on) throw new AppError(Code.NO_PERMISSION, 'Membership communities cannot be made public.');
+      }
+      put('accesson', as01(b.accesson));
+    }
     if ('orderby' in b) put('orderby', as01(b.orderby));
     if ('icon' in b) put('icon', Number.isFinite(Number(b.icon)) ? Math.trunc(Number(b.icon)) : 0);
     if ('moduids' in b) put('moduids', String(b.moduids ?? ''));

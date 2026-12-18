@@ -11,9 +11,9 @@
 --   pnpm --filter @freeidx/api db:apply && pnpm --filter @freeidx/api db:schema:dump
 -- 并把 migrations/ 与 schema.sql 一起提交。
 --
--- 对象统计：36 表 / 79 索引
+-- 对象统计：37 表 / 80 索引
 
--- ===== 表（36）=====
+-- ===== 表（37）=====
 CREATE TABLE bbs_ad_slot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position TEXT NOT NULL DEFAULT '',
@@ -137,7 +137,8 @@ CREATE TABLE bbs_forum (
   announcement_i18n TEXT NOT NULL DEFAULT '',
   seo_title_i18n TEXT NOT NULL DEFAULT '',
   seo_keywords_i18n TEXT NOT NULL DEFAULT '',
-  icon_show INTEGER NOT NULL DEFAULT 1
+  icon_show INTEGER NOT NULL DEFAULT 1,
+  membership_on INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE bbs_forum_access (
@@ -150,6 +151,19 @@ CREATE TABLE bbs_forum_access (
   allowdown INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (fid, gid)
 );
+
+CREATE TABLE bbs_forum_member (
+  fid INTEGER NOT NULL,
+  uid INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('requested','invited','active','declined','withdrawn','revoked')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by INTEGER NOT NULL,
+  PRIMARY KEY (fid, uid),
+  FOREIGN KEY (fid) REFERENCES bbs_forum(fid) ON DELETE CASCADE,
+  FOREIGN KEY (uid) REFERENCES bbs_user(uid) ON DELETE CASCADE
+);
+DELETE FROM sqlite_sequence;
 
 CREATE TABLE bbs_group (
   gid INTEGER PRIMARY KEY,
@@ -320,7 +334,6 @@ CREATE TABLE bbs_runtime (
   k TEXT PRIMARY KEY,
   v INTEGER NOT NULL DEFAULT 0
 );
-DELETE FROM sqlite_sequence;
 
 CREATE TABLE bbs_session (
   sid TEXT PRIMARY KEY,
@@ -467,7 +480,7 @@ CREATE TABLE bbs_vip_plan (
   gid INTEGER NOT NULL DEFAULT 0
 );
 
--- ===== 索引（79）=====
+-- ===== 索引（80）=====
 CREATE INDEX bbs_ad_slot_position ON bbs_ad_slot (position, enabled, sort);
 
 CREATE INDEX bbs_announcement_isshow ON bbs_announcement (isshow, aid);
@@ -495,6 +508,8 @@ CREATE UNIQUE INDEX bbs_favorite_uid_tid ON bbs_favorite (uid, tid);
 CREATE INDEX bbs_follow_followee ON bbs_follow (followee_uid);
 
 CREATE UNIQUE INDEX bbs_follow_pair ON bbs_follow (follower_uid, followee_uid);
+
+CREATE INDEX bbs_forum_member_uid ON bbs_forum_member (uid, state, fid);
 
 CREATE INDEX bbs_forum_parent ON bbs_forum (parent_fid);
 
