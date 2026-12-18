@@ -56,7 +56,7 @@ export async function publicStats(env:Env){
 export async function yoStats(request:Request,env:Env):Promise<Response>{
   const headers={'Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Cache-Control':'no-store'};
   if(request.method!=='GET')return new Response(JSON.stringify({error:'Method not allowed'}),{status:405,headers});
-  try{return new Response(JSON.stringify({counts:await publicStats(env)}),{headers:{...headers,'Cache-Control':'public, max-age=60'}})}
+  try{return new Response(JSON.stringify({counts:await publicStats(env)}),{headers})}
   catch{return new Response(JSON.stringify({error:'Statistics unavailable'}),{status:503,headers})}
 }
 export async function adminStatsPanel(env:Env){

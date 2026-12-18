@@ -507,6 +507,8 @@ function withOptionalStorage(env: Env): Env {
 export default {
   fetch(request: Request, env: Env, _ctx: ExecutionContext) {
     const path = new URL(request.url).pathname;
+    // The alpha is not an indexable directory; authenticated content must never be crawled.
+    if (path === '/robots.txt' && request.method === 'GET') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (path === '/yo-admin') return yoAdmin(request, env);
     if (path === '/yo-account') return yoAccount(request, env);
     if (path === '/api/yo/admin-context') return yoAdminContext(request, env);
@@ -523,12 +525,12 @@ export default {
         headers.set('Cache-Control', 'no-store');
         headers.set('X-Robots-Tag', 'noindex, nofollow');
         headers.set('X-Content-Type-Options', 'nosniff');
-        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ApuOtRQxs7LvXrvrzkglOe7NnlFtIgkvMuUhMOMCeKA='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set('Content-Security-Policy', "default-src 'none'; script-src 'sha256-QviM49uQmz3TxDUVfi/t0O0dMwwdR+18n79PX9/NAYc='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return new Response(asset.body, { status: asset.status, headers });
       });
     }
     // Keep all other application routes closed until a reviewed release.
-    return new Response('YO Community — setup in progress', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    return new Response('YO Community — setup in progress', { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
 
   },
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {

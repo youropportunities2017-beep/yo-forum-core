@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Env } from '../src/types/env';
 import { composePanel, submitMessage, submitReport, moderateAction, ModerationError,communityMessageRights,parseMessageIds } from '../src/yo-moderation';
-import { memberSpaceLists, memberSpacesPanel, requestSpace, reviewSpaceRequest,assertPublicCreation,changeOwnVisibility } from '../src/yo-ownership';
+import { memberSpaceLists, memberSpacesPanel, requestSpace, reviewSpaceRequest,assertPublicCreation,adminCreationPublish,changeOwnVisibility } from '../src/yo-ownership';
 import { assignCategory, categories, categoryAdminAction, changeSubscription, subscriptionPanel, subscriptionsPanel } from '../src/yo-directory';
 import { mediaPlaceholder } from '../src/yo-media-placeholder';
 import { memberCommunityState,memberInteraction } from '../src/yo-interactions';
@@ -12,6 +12,7 @@ import { liveAdminAction } from '../src/yo-live-admin';
 import { adminProfileSummary } from '../src/yo-admin-profile';
 import { YoWrite, YoWriteError } from '../src/yo-write';
 import { yoRead } from '../src/yo-read';
+import { yoStats } from '../src/yo-stats';
 
 type Binding = string | number | null;
 function fixture() {
@@ -583,4 +584,29 @@ it('accepts member topic requests only when enabled and joined, and scopes revie
     await member(3,'reviewTopicRequest',{request:next,decision:'reject'});
     assert.equal(db.prepare('SELECT status FROM yo_topic_requests WHERE id=?').get(Number(next))?.status,'rejected');
   }finally{db.close()}
+});
+
+it('an administrator can prepare closed drafts without publishing or opening membership',async()=>{
+  const {db,env}=fixture();
+  try {
+    assert.equal(adminCreationPublish(new URLSearchParams({visibility:'private'})),false);
+    assert.equal(adminCreationPublish(new URLSearchParams({visibility:'public',publish:'1'})),true);
+    assert.throws(()=>adminCreationPublish(new URLSearchParams({visibility:'private',publish:'1'})));
+    assert.throws(()=>adminCreationPublish(new URLSearchParams({visibility:'invalid'})));
+    assert.throws(()=>assertPublicCreation(new URLSearchParams({visibility:'private'})));
+    const write=new YoWrite(env.DB,{uid:1,gid:1,banned:false});
+    const id=await write.createSpace({slug:'closed-draft',title:'Closed draft',kind:'topic_chat'});
+    const row=db.prepare('SELECT status,visibility FROM yo_spaces WHERE id=?').get(id);
+    assert.equal(row?.status,'draft');assert.equal(row?.visibility,'private');
+    let r=await yoRead(new Request('https://example.test/api/yo/spaces'),env);
+    assert.equal(r.headers.get('cache-control'),'no-store');
+    const directory=await r.json() as {items:{id:number}[]};
+    assert.ok(!directory.items.some(s=>s.id===id));
+    for(const end of ['topics','messages']) {
+      r=await yoRead(new Request('https://example.test/api/yo/spaces/'+id+'/'+end),env);
+      assert.equal(r.status,404);
+    }
+    const stats=await yoStats(new Request('https://example.test/api/yo/stats'),env);
+    assert.equal(stats.status,200);assert.equal(stats.headers.get('cache-control'),'no-store');
+  } finally {db.close();}
 });

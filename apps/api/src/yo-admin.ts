@@ -13,7 +13,7 @@ import { memberAdminPanel, memberAdminAction } from './yo-members';
 import { infoAdminPanel, infoAdminAction } from './yo-info';
 import { moderationPanel, moderateAction, rolePanel, roleAction, parseMessageIds,communityMessageRights,ModerationError } from './yo-moderation';
 import { governancePanel, saveLimits, globalModeratorPanel, globalModeratorAction, GovernanceError } from './yo-governance';
-import { spaceRequestPanel,reviewSpaceRequest,creationVisibilitySelect,assertPublicCreation } from './yo-ownership';
+import { spaceRequestPanel,reviewSpaceRequest,adminCreationVisibilitySelect,adminCreationPublish } from './yo-ownership';
 import { adminStatsPanel } from './yo-stats';
 import type { SpaceKind, SpaceStatus } from './yo-permissions';
 
@@ -164,7 +164,7 @@ async function dashboard(env:Env,admin:Admin,url:URL,notice='',status=200):Promi
     content='<h2>Համայնքի տարածքներ · '+Number(counts?.n??0)+'</h2>'+
       (spaces.length?spaces.slice(0,50).map(s=>'<a class="item" href="'+spaceLink(s.id)+'"><strong>'+esc(s.title)+'</strong><small>'+esc(kindLabels[s.kind])+' · '+esc(stateLabels[s.status])+' · '+esc(stateLabels[s.visibility])+(categoryRows.some(c=>c.id===s.category_id)?' · '+esc(categoryRows.find(c=>c.id===s.category_id)?.name):'')+'</small></a>').join(''):'<p>Դեռ տարածքներ չկան։ Ստեղծեք առաջինը ստորև։</p>')+
       older(spaces,'/yo-admin','before')+
-      '<details open><summary>+ Նոր տարածք</summary>'+form(n.field,'createSpace','<label>Անվանում<input name="title" required maxlength="120" placeholder="Օրինակ՝ Համայնքի մասին"></label><label>Տեսակ'+select('kind',kinds,kindLabels,'channel')+'</label>'+creationVisibilitySelect+categorySelect(categoryRows)+'<label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3"></textarea></label>'+mediaPlaceholder('community-photo')+'<button>Ստեղծել որպես սևագիր</button>')+'</details>';
+      '<details open><summary>+ Նոր տարածք</summary>'+form(n.field,'createSpace','<label>Անվանում<input name="title" required maxlength="120" placeholder="Օրինակ՝ Համայնքի մասին"></label><label>Տեսակ'+select('kind',kinds,kindLabels,'channel')+'</label>' +adminCreationVisibilitySelect+categorySelect(categoryRows)+'<label>Նկարագրություն<textarea name="description" maxlength="2000" rows="3"></textarea></label>'+mediaPlaceholder('community-photo')+'<button>Ստեղծել որպես սևագիր</button>')+'</details>';
   }else{
     const s=await env.DB.prepare('SELECT id,title,description,kind,status,visibility,category_id FROM yo_spaces WHERE id=?').bind(id).first<SpaceRow>();
     if(!s)return page(heading+'<p class="error">Տարածքը չի գտնվել։</p>'+logout,404,n.header);
@@ -210,7 +210,7 @@ async function adminAction(env:Env,admin:Admin,f:URLSearchParams):Promise<string
   if(action==='editInfo')return infoAdminAction(env,f);
   if(action==='memberRegistration'||action==='memberState')return memberAdminAction(env,f);
   if(action==='createSpace'){
-    assertPublicCreation(f);
+    adminCreationPublish(f); // Always save this console's creation as a draft.
     const id=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds),categoryId:categoryValue(f.get('category'))});
     return '/yo-admin?space='+id;
   }
@@ -370,9 +370,8 @@ export async function yoAdminContext(req:Request,env:Env):Promise<Response>{
       return json({ok:true});
     }
     if(f.get('action')==='createCommunity'){
-      assertPublicCreation(f);
+      const publish=adminCreationPublish(f);
       const actor={uid:Number(a.uid),gid:1,banned:false};
-      const publish=f.get('publish')==='1';
       const write=new YoWrite(env.DB,actor);
       const space=await write.createSpace({slug:'space-'+randomHex(),title:f.get('title')??'',description:f.get('description')??'',kind:option(f.get('kind'),kinds),categoryId:categoryValue(f.get('category'))});
       if(publish)await new YoContent(env.DB,actor).setSpaceState(space,'published','public');

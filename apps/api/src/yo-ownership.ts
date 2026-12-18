@@ -21,6 +21,14 @@ type SpaceRequest={id:number;title:string;description:string;kind:keyof typeof k
 const kindOptions=Object.entries(kinds).map(([key,label])=>'<option value="'+key+'">'+label+'</option>').join('');
 const ownerCapacity=(uid:string)=>"(SELECT COUNT(*) FROM yo_space_owners so WHERE so.uid="+uid+") < "+limitSQL('member_space_limit');
 export const creationVisibilitySelect='<label>Հասանելիություն<select name="visibility"><option value="public">Հանրային</option><option value="private" disabled>Փակ (առայժմ անհասանելի)</option></select></label><small>Փակ համայնքների ստեղծումը դեռ չի սպասարկվում։</small>';
+// Admins may prepare a closed draft, but closed membership is not available.
+export const adminCreationVisibilitySelect='<label>Հասանելիություն<select name="visibility"><option value="public">Հանրային</option><option value="private">Փակ (սևագիր)</option></select></label><small>Փակ սևագիրը հասանելի է միայն կառավարման բաժնում։ Անդամներ և հրավերներ դեռ չեն կարող ավելացվել։</small>';
+export function adminCreationPublish(f:URLSearchParams):boolean {
+  const visibility=f.get('visibility')??'public';
+  if(visibility!=='public'&&visibility!=='private')throw new GovernanceError(400,'Invalid visibility');
+  if(visibility==='private'&&f.get('publish')==='1')throw new GovernanceError(400,'Closed communities can only be saved as drafts');
+  return visibility==='public'&&f.get('publish')==='1';
+}
 export function assertPublicCreation(f:URLSearchParams){
   if((f.get('visibility')??'public')!=='public')throw new GovernanceError(400,'Private community creation is unavailable');
 }
