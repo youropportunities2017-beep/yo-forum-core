@@ -113,6 +113,15 @@ describe('SEO 生成侧单元（T2-7）', () => {
     expect(r2.store.size).toBe(0);
   });
 
+  it('restricted forum thread does not produce public crawler HTML', async () => {
+    const d = makeDeps([
+      { test: /FROM bbs_thread WHERE tid = \?.*membership_on = 0/, first: null },
+      ...seoRules(),
+    ]);
+    expect(await generateThreadSeoHtml({ db: d.db as never, cache: d.cache, env: d.env as never }, 500)).toBe(false);
+    expect(d.r2.store.size).toBe(0);
+  });
+
   it('deleteThreadSeoHtml：移除既有产物', async () => {
     const d = makeDeps(seoRules());
     await generateThreadSeoHtml({ db: d.db as never, cache: d.cache, env: d.env as never }, 500);

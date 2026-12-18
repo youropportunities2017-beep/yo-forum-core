@@ -16,6 +16,7 @@ import { escAttr } from '../../core/fmt';
 import { canonicalBaseFromSetting } from '../../core/site';
 import { getExecCtx, redactPaidBlocks, stripPaidMarkers, type ReadEnv } from '../shared';
 import { newPageMeta, renderFallbackHtml } from './core';
+import { PUBLIC_THREAD_PREDICATE } from './public';
 
 interface SeoDeps {
   db: D1b;
@@ -48,7 +49,7 @@ export async function generateThreadSeoHtml(deps: SeoDeps, tid: number): Promise
     const { db, cache, env } = deps;
     const th = await db
       .prepare<ThreadSeoRow>(
-        'SELECT tid,subject,username,create_date,posts,views,ok,content_buy FROM bbs_thread WHERE tid = ?',
+        `SELECT tid,subject,username,create_date,posts,views,ok,content_buy FROM bbs_thread WHERE tid = ? AND ${PUBLIC_THREAD_PREDICATE}`,
       )
       .bind(tid)
       .first<ThreadSeoRow>();
@@ -87,7 +88,7 @@ export async function generateThreadSeoHtml(deps: SeoDeps, tid: number): Promise
 
     const html = renderFallbackHtml(meta, body);
     await env.FILES.put(seoKey(tid), html, {
-      httpMetadata: { contentType: 'text/html; charset=utf-8', cacheControl: 'public, max-age=3600' },
+      httpMetadata: { contentType: 'text/html; charset=utf-8', cacheControl: 'private, no-store' },
     });
     return true;
   } catch (err) {

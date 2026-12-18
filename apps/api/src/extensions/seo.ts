@@ -8,12 +8,11 @@
  * 作为 §12 契约 ③④⑤⑥ 的真实消费者。
  */
 import type { CronRunContext, ExtSchema, PageMeta } from '@freeidx/shared';
-import { forumListAccessFilter } from '../core/access';
+import { PUBLIC_FORUM_ROWS_SQL, PUBLIC_THREAD_PREDICATE } from '../modules/seo/public';
 import type { D1b } from '../core/db';
 import type { Cache } from '../core/cache';
-import { SHARED_UA, edgeLookup, edgeStore, isPersonalRequest, maybeCtx } from '../core/cache/edge';
 import { SUBREQUEST_HARD_LIMIT } from '../core/db/budget';
-import { loadForumlist, loadGrouplist, loadSetting } from '../core/loaders';
+import { loadSetting } from '../core/loaders';
 import { loadExtSecret, saveExtConfig } from '../core/ext-store';
 import { canonicalBase, canonicalBaseFromSetting } from '../core/site';
 import type { ExtensionApi, ExtensionCtx, ExtensionModule } from '../core/extensions/registry';
@@ -103,45 +102,30 @@ function isoDate(sec: number | string): string {
   return new Date(Number(sec) * 1000).toISOString().slice(0, 10);
 }
 
-/** sitemap 边缘缓存 TTL（与响应头 max-age 一致；新主题另由 seo 主动推送 cron 即时提交，不依赖 sitemap 时效） */
-const SITEMAP_TTL = 3600;
-
-/**
- * sitemap.xml（契约 ③ 路由）。
- * 全站同值文档（仅游客可读版块 + 已过审主题，与请求方无关）→ 直接吃边缘缓存：
- * 命中即返回，免掉 getExtensions（扩展状态 + 各启用插件配置的读穿）、forumlist/grouplist 读穿，
- * 以及那条 1000 行的 bbs_thread 扫描 —— 这是全站 rows_read 最大的单条查询，爬虫每次抓 sitemap 都会触发。
- * 无 Cache API 环境（workers.dev 直访、单测裸 app.request）恒 miss，退化为原链路，行为不变。
- */
+/** sitemap.xml: always evaluate current public visibility in D1. */
 async function sitemapXml(c: unknown): Promise<unknown> {
   const ctx = c as {
     get: (k: string) => unknown;
     env: { SITE_URL?: string };
     req: { url: string; raw: { headers: { get: (name: string) => string | null } } };
   };
-  // 带登录轨 Cookie 的请求（站长自查）跳过读缓存，保证配置变更当场可见
-  if (!isPersonalRequest(ctx.req.raw.headers)) {
-    const hit = await edgeLookup(ctx.req.url, SHARED_UA);
-    if (hit) return hit;
-  }
+  // Re-evaluate visibility on every request; no stale public index.
   const db = ctx.get('db') as D1b;
   const cache = ctx.get('cache') as Cache;
   // 多域名部署：sitemap 里的绝对地址一律指向主域名（后台「站点网址」优先，SITE_URL 兜底）
   const setting = await loadSetting(cache, db);
   const base = canonicalBase(ctx, setting);
-  const [forumlist, grouplist] = await Promise.all([loadForumlist(cache, db), loadGrouplist(cache, db)]);
-  // 仅收录游客（gid=0）可读版块，与前台可见性一致（§16.2）
-  const visible = forumListAccessFilter(forumlist, 0, grouplist);
+  const visible = (await db.prepare<{ fid: number }>(PUBLIC_FORUM_ROWS_SQL).all()).results;
   const entries: { loc: string; lastmod?: string; priority: string }[] = [
     { loc: `${base}/`, priority: '1.0' },
   ];
-  for (const f of Object.values(visible)) {
+  for (const f of visible) {
     entries.push({ loc: `${base}/forum/${f.fid}`, priority: '0.8' });
   }
   const rows = await db
     .prepare<{ tid: number; last_date: number }>(
       // tt_check：仅收录已过审主题（ok=1）
-      'SELECT tid,last_date FROM bbs_thread WHERE ok = 1 ORDER BY last_date DESC LIMIT 1000',
+      `SELECT tid,last_date FROM bbs_thread WHERE ok = 1 AND ${PUBLIC_THREAD_PREDICATE} ORDER BY last_date DESC LIMIT 1000`,
     )
     .all();
   for (const r of rows.results) {
@@ -154,12 +138,11 @@ async function sitemapXml(c: unknown): Promise<unknown> {
     )
     .join('');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`;
-  edgeStore(ctx.req.url, SHARED_UA, xml, SITEMAP_TTL, maybeCtx(c), 'application/xml; charset=utf-8');
   return new Response(xml, {
     status: 200,
     headers: {
       'content-type': 'application/xml; charset=utf-8',
-      'cache-control': `public, max-age=${SITEMAP_TTL}`,
+      'cache-control': 'private, no-store',
     },
   });
 }
@@ -526,17 +509,15 @@ export const seoPlugin: ExtensionModule = {
 };
 
 /** 近段更新主题的绝对 URL 列表（供 IndexNow/百度推送；仅可读版块 + 主题详情，≤2000 条） */
-async function recentThreadUrls(db: D1b, cache: Cache, base: string, sinceTs: number): Promise<string[]> {
-  const [forumlist, grouplist] = await Promise.all([loadForumlist(cache, db), loadGrouplist(cache, db)]);
-  const visible = forumListAccessFilter(forumlist, 0, grouplist);
+async function recentThreadUrls(db: D1b, base: string, sinceTs: number): Promise<string[]> {
   const rows = await db
     .prepare<{ tid: number; fid: number }>(
       // tt_check：仅推送已过审主题（ok=1）
-      'SELECT tid,fid FROM bbs_thread WHERE last_date > ? AND ok = 1 ORDER BY last_date DESC LIMIT 2000',
+      `SELECT tid,fid FROM bbs_thread WHERE last_date > ? AND ok = 1 AND ${PUBLIC_THREAD_PREDICATE} ORDER BY last_date DESC LIMIT 2000`,
     )
     .bind(sinceTs)
     .all();
-  return rows.results.filter((r) => visible[r.fid] !== undefined).map((r) => `${base}/thread/${r.tid}`);
+  return rows.results.map((r) => `${base}/thread/${r.tid}`);
 }
 
 /** PEM 私钥（PKCS#8）→ RS256 签名的 JWT（Google 服务账号 OAuth2 用） */
@@ -577,7 +558,7 @@ function makePushCron(
       if (!base) return;
       const host = new URL(base).host;
       const since = cron.now - Math.max(1, cron.sinceLastSec);
-      const urls = await recentThreadUrls(db, cache, base, since);
+      const urls = await recentThreadUrls(db, base, since);
       if (!urls.length) return;
       const secret = await loadExtSecret(db, 'seo', env);
       // IndexNow（key 公开可见，存 ext:seo:config；缺失时自动生成并持久化——管理员零配置）。

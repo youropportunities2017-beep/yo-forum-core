@@ -41,13 +41,14 @@ function rules(extState?: Record<string, unknown>): SqlRule[] {
         params[0] === 'extensions' ? (extState ? { v: JSON.stringify(extState) } : null) : { v: SETTING },
     },
     { test: /FROM bbs_group/, rows: [GUEST_GROUP] },
+    { test: /^SELECT f\.fid, f\.name, f\.brief FROM bbs_forum/, rows: [FORUM_OPEN] },
     { test: /FROM bbs_forum ORDER BY/, rows: [FORUM_OPEN] },
     { test: /FROM bbs_forum WHERE fid/, first: FORUM_OPEN },
     { test: /bbs_forum_access/, rows: [] },
     { test: /message_fmt FROM bbs_post/, first: { message_fmt: '<p>首贴内容</p>' } },
     { test: /FROM bbs_thread WHERE tid = \?/, first: { subject: '你好世界', username: 'admin', create_date: 1700000001, posts: 1, ok: 1 } },
-    { test: /FROM bbs_thread WHERE ok = 1 ORDER BY last_date DESC LIMIT 1000/, rows: [{ tid: 2, last_date: 1700000002 }] },
-    { test: /FROM bbs_thread WHERE ok = 1 ORDER BY last_date DESC LIMIT 50/, rows: [{ tid: 2, subject: '你好世界' }] },
+    { test: /FROM bbs_thread WHERE ok = 1 AND fid IN .*ORDER BY last_date DESC LIMIT 1000/, rows: [{ tid: 2, last_date: 1700000002 }] },
+    { test: /FROM bbs_thread WHERE ok = 1 AND fid IN .*ORDER BY last_date DESC LIMIT 50/, rows: [{ tid: 2, subject: '你好世界' }] },
     { test: /FROM bbs_thread WHERE fid = \?/, rows: [{ tid: 2, subject: '你好世界' }] },
     { test: /FROM bbs_thread WHERE uid = \?/, rows: [{ tid: 2, subject: '你好世界' }] },
     { test: /FROM bbs_user WHERE uid = \?/, first: { username: 'admin' } },
@@ -230,6 +231,33 @@ describe('爬虫预渲染分发（§16.1 核心管线）', () => {
     const { env } = envFor(undefined, { 'seo/2.html': '<html>PRERENDERED</html>' });
     const res = await app.request('/thread/2', { headers: BOT }, env as never);
     expect(await res.text()).toBe('<html>PRERENDERED</html>');
+  });
+
+  it('restricted threads never expose existing prerendered HTML to crawlers', async () => {
+    const fake = fakeD1Sql([
+      { test: /^SELECT tid FROM bbs_thread WHERE tid = \?.*membership_on = 0/, first: null },
+      ...rules(),
+    ]);
+    let reads = 0;
+    const env = {
+      DB: fake.db, CACHE: fakeKv(), ASSETS: fakeAssets(), SITE_URL: 'http://localhost',
+      FILES: { get: async () => { reads++; return { text: async () => 'PRIVATE CONTENT' }; } },
+    };
+    const res = await app.request('/thread/2', { headers: BOT }, env as never);
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('PRIVATE CONTENT');
+    expect(reads).toBe(0);
+  });
+
+  it('closed forum details are not rendered for crawlers', async () => {
+    const fake = fakeD1Sql([
+      { test: /FROM bbs_forum WHERE fid = \?.*membership_on = 0/, first: null },
+      ...rules(),
+    ]);
+    const env = { DB: fake.db, CACHE: fakeKv(), FILES: {}, ASSETS: fakeAssets(), SITE_URL: 'http://localhost' };
+    const res = await app.request('/forum/1', { headers: BOT }, env as never);
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('默认版块');
   });
 
   it('停用 seo：核心保底仍有语义 HTML，但无 JSON-LD/OG 片段', async () => {
